@@ -31,26 +31,23 @@ class _HomeState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(
-      body: WindowContainer(
-        child: Padding(
-          padding: EdgeInsets.all(16.0),
-          child: Stack(
-            children: [
-              Column(children: [
-                AnnouncementInformation(),
-                Expanded(child: Center(child: MainControl())),
-                SizedBox(height: 64)
-              ]),
-              Align(
-                alignment: Alignment.bottomCenter,
-                child: Footer(),
-              )
-            ],
-          ),
-        ),
-      ),
-      // backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
+    return const Scaffold(body: WindowContainer(child: HomeContent()));
+  }
+}
+
+class HomeContent extends StatelessWidget {
+  const HomeContent({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.all(16),
+      child: Stack(children: [
+        Positioned.fill(bottom: 64, child: Center(child: MainControl())),
+        Align(alignment: Alignment.bottomCenter, child: Footer()),
+        Positioned(
+            top: 24, left: 0, right: 0, child: AnnouncementInformation()),
+      ]),
     );
   }
 }
