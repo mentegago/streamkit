@@ -40,6 +40,7 @@ class Connection {
 }
 
 class SourceManager extends ChangeNotifier {
+  final history = ChatHistory();
   final Config config;
   final SourceService Function(MessageSource) create;
   final _sessions = {for (final p in platforms) p: Connection()};
@@ -70,6 +71,8 @@ class SourceManager extends ChangeNotifier {
   }
 
   void start(MessageSource p, String target) {
+    // Keep the completed session readable until the next one starts.
+    if (!_sessions.values.any((s) => s.running)) history.clear();
     final s = this[p];
     s._close();
     clearPending(p);
@@ -115,7 +118,9 @@ class SourceManager extends ChangeNotifier {
       }
     };
     attempt.message = (m) {
-      if (current() && s.status == SourceStatus.connected) onMessage(m);
+      if (!current() || s.status != SourceStatus.connected) return;
+      history.add(m);
+      onMessage(m);
     };
     attempt.failed =
         (reason, {terminal = false, ambiguous = false, ended = false}) {
@@ -201,9 +206,47 @@ class SourceManager extends ChangeNotifier {
 
   @override
   void dispose() {
+    history.dispose();
     for (final s in _sessions.values) {
       s._close();
     }
     super.dispose();
+  }
+}
+
+class ChatHistory extends ChangeNotifier {
+  final _messages = <ChatMessage>[];
+  final _bySource = {for (final p in platforms) p: <ChatMessage>[]};
+  List<ChatMessage> _list(MessageSource? source) =>
+      source == null ? _messages : _bySource[source]!;
+  int count(MessageSource? source) => _list(source).length;
+  ChatMessage newestAt(MessageSource? source, int index) {
+    final list = _list(source);
+    return list[list.length - index - 1];
+  }
+
+  int get length => _messages.length;
+
+  void add(ChatMessage message) {
+    _insert(_messages, message);
+    _insert(_bySource[message.source]!, message);
+    notifyListeners();
+  }
+
+  void _insert(List<ChatMessage> list, ChatMessage message) {
+    // YouTube polls can arrive late. Preserve arrival order for ties.
+    var index = list.length;
+    while (index > 0 && list[index - 1].sentAt.isAfter(message.sentAt)) {
+      index--;
+    }
+    list.insert(index, message);
+  }
+
+  void clear() {
+    _messages.clear();
+    for (final list in _bySource.values) {
+      list.clear();
+    }
+    notifyListeners();
   }
 }

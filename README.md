@@ -27,6 +27,8 @@ Install the Windows installer from [Releases](https://github.com/mentegago/strea
 ## Building
 This app is written with [Flutter on Desktop](https://flutter.dev/multi-platform/desktop). You'll need **Flutter** SDK to be installed as well as everything [required to build a Flutter Windows app](https://docs.flutter.dev/desktop#additional-windows-requirements). 
 
+Use Flutter **3.50.3** to match CI. Chat View uses Flutter's experimental desktop windowing API, which can change between SDK releases. StreamKit enables it at startup.
+
 Run `flutter pub get`, `flutter test` and `flutter build windows --release`. Twitch and YouTube share one Windows installer and one signed update feed at `streamkit-config/public/app.json`.
 
 See [Windows updates](docs/windows-updates.md) for signing, deployment and testing.

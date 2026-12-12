@@ -25,7 +25,9 @@ import 'package:streamkit_tts/services/sources/source_service.dart';
 import 'package:streamkit_tts/services/outputs/output_service.dart';
 import 'package:streamkit_tts/services/composers/app_composer_service.dart';
 import 'package:streamkit_tts/services/middlewares/user_filter_middleware.dart';
+import 'package:streamkit_tts/services/middlewares/remove_emotes_middleware.dart';
 import 'package:streamkit_tts/screens/home/widgets/main_control.dart';
+import 'package:streamkit_tts/screens/chat/chat_view.dart';
 import 'package:streamkit_tts/widgets/settings.dart';
 
 const tw = MessageSource.twitch, yt = MessageSource.youtube;
@@ -120,6 +122,40 @@ void main() {
     await tester.pumpAndSettle();
     expect(await languageFor(yt, 'apa kabar'), Language.english);
     expect(await languageFor(tw, 'ID apa kabar'), Language.indonesian);
+  });
+
+  testWidgets('session chat merges history and live messages before speech',
+      (tester) async {
+    manager.onMessage = (_) {};
+    manager.start(tw, 'channel');
+    chats[tw]!.connected();
+    chats[tw]!.message(chat(tw, '!command', sentAt: DateTime.utc(2026, 2)));
+    manager.start(yt, '12345678901');
+    chats[yt]!.connected();
+    await tester.pumpWidget(app(ChatView(history: manager.history)));
+    expect(find.text('!command'), findsOneWidget);
+    chats[yt]!.message(chat(yt, 'earlier'));
+    await tester.pump();
+    expect(find.text('Twitch'), findsOneWidget);
+    expect(find.text('YouTube'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('earlier')).dy,
+        lessThan(tester.getTopLeft(find.text('!command')).dy));
+    manager.stopAll();
+    chats[tw]!.message(chat(tw, 'stale'));
+    expect(manager.history.length, 2);
+    manager.start(tw, 'another');
+    chats[tw]!.connected();
+    await tester.pump();
+    expect(find.text('Waiting for Twitch or YouTube chat…'), findsOneWidget);
+  });
+
+  test('speech removes emotes without changing the original chat', () async {
+    final original = chat(tw, '  Kappa hello').copyWith(
+        suggestedSpeechMessage: 'Kappa hello',
+        emotePositions: [EmotePosition(startPosition: 2, endPosition: 6)]);
+    final spoken = await RemoveEmotesMiddleware(config: config).process(original);
+    expect(spoken!.suggestedSpeechMessage.trim(), 'hello');
+    expect(original.rawMessage, '  Kappa hello');
   });
 
   testWidgets('a delayed YouTube poll cannot evict newer Twitch messages',

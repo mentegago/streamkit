@@ -142,7 +142,7 @@ class YouTubeChatSource extends SourceService {
           final item = action['addChatItemAction']?['item']
               ?['liveChatTextMessageRenderer'];
           if (item == null) continue;
-          final parsed = _parseChatMessage(item);
+          final parsed = parseChatMessage(item);
           if (parsed != null) message(parsed);
         }
       }
@@ -266,7 +266,25 @@ class YouTubeChatSource extends SourceService {
     return null;
   }
 
-  streamkit.ChatMessage? _parseChatMessage(dynamic renderer) {
+  static String? _thumbnail(dynamic image) {
+    if (image is! Map || image['thumbnails'] is! List) return null;
+    for (final item in (image['thumbnails'] as List).reversed) {
+      if (item is! Map || item['url'] is! String) continue;
+      final uri = Uri.tryParse(item['url']);
+      if (uri != null &&
+          uri.scheme == 'https' &&
+          (uri.host == 'www.youtube.com' ||
+              uri.host == 'fonts.gstatic.com' ||
+              uri.host.endsWith('.ytimg.com') ||
+              uri.host.endsWith('.ggpht.com') ||
+              uri.host.endsWith('.googleusercontent.com'))) {
+        return uri.toString();
+      }
+    }
+    return null;
+  }
+
+  static streamkit.ChatMessage? parseChatMessage(dynamic renderer) {
     try {
       final authorName = renderer['authorName']['simpleText'];
       final authorExternalChannelId =
@@ -290,7 +308,14 @@ class YouTubeChatSource extends SourceService {
               emoji['emojiId'] ??
               'unknown_emoji';
           if (text is! String || text.isEmpty) continue;
+          final id = emoji['emojiId'];
           emotes.add(streamkit.EmotePosition(
+              imageUrl: _thumbnail(emoji['image']),
+              unicode: emoji['isCustomEmoji'] != true &&
+                      id is String &&
+                      id.runes.any((r) => r > 127)
+                  ? id
+                  : null,
               startPosition: rawMessage.length,
               endPosition: rawMessage.length + text.length - 1));
           rawMessage += text;
@@ -305,6 +330,7 @@ class YouTubeChatSource extends SourceService {
             : DateTime.now().toUtc(),
         id: renderer['id'],
         username: authorName,
+        avatarUrl: _thumbnail(renderer['authorPhoto']),
         userId: authorExternalChannelId,
         suggestedSpeechMessage: rawMessage,
         rawMessage: rawMessage,
