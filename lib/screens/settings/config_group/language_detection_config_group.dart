@@ -33,8 +33,7 @@ class LanguageDetectionConfigGroup extends HookWidget {
   Widget build(BuildContext context) {
     final showAllLanguages = useState<bool>(false);
 
-    final selectedLanguages = useMemoized(
-        () => context.read<Config>().chatToSpeechConfiguration.languages);
+    final selectedLanguages = context.watchSetting(Settings.languages);
     final sortedLanguages = useMemoized(() {
       // Priority languages are at the top, followed by selected languages, followed by the rest of the languages.
       return languages.toList()
@@ -76,7 +75,7 @@ class LanguageDetectionConfigGroup extends HookWidget {
               : initialDisplayedLanguages)
           .mapIndexed((index, language) => [
                 if (index != 0) const Divider(height: 1, indent: 50),
-                _LanguageSwitch(language: language)
+                LanguageSetting(language: language)
               ])
           .expand((e) => e)
           .toList();
@@ -110,21 +109,20 @@ class LanguageDetectionConfigGroup extends HookWidget {
   }
 }
 
-class _LanguageSwitch extends StatelessWidget {
+class LanguageSetting extends StatelessWidget {
   final Language language;
   final String? description;
 
-  const _LanguageSwitch({
+  const LanguageSetting({
+    super.key,
     required this.language,
-    // ignore: unused_element_parameter
     this.description,
   });
 
   @override
   Widget build(BuildContext context) {
     final isChecked = context.select(
-      (Config config) =>
-          config.chatToSpeechConfiguration.languages.contains(language),
+      (Config config) => config.get(Settings.languages).contains(language),
     );
 
     return SwitchSettings(

@@ -1,3 +1,4 @@
+import '../models/config_model.dart';
 import 'package:bitsdojo_window/bitsdojo_window.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -47,7 +48,7 @@ class WindowContainer extends HookWidget {
                       Expanded(child: MoveWindow()),
                       Visibility(
                         visible: showWindowButtons,
-                        child: _WindowButtons(),
+                        child: const _WindowButtons(),
                       ),
                     ],
                   ),
@@ -86,7 +87,12 @@ class _WindowButtons extends StatelessWidget {
       children: [
         MinimizeWindowButton(colors: buttonColors),
         MaximizeWindowButton(colors: buttonColors),
-        CloseWindowButton(colors: closeButtonColors),
+        CloseWindowButton(
+            colors: closeButtonColors,
+            onPressed: () async {
+              await context.read<Config>().repository.flush();
+              appWindow.close();
+            }),
       ],
     );
   }

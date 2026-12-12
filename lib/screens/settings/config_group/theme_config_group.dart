@@ -11,7 +11,7 @@ class ThemeConfigGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final themeMode = context.select(
-      (Config config) => config.chatToSpeechConfiguration.themeMode,
+      (Config config) => config.get(Settings.themeMode),
     );
 
     return ConfigContainer(
@@ -32,7 +32,7 @@ class ThemeConfigGroup extends StatelessWidget {
           ],
           selectedValue: themeMode,
           onChanged: (value) {
-            context.read<Config>().setThemeMode(value);
+            Settings.themeMode.set(context.read<Config>(), value);
 
             if (value == AppThemeMode.light) {
               ScaffoldMessenger.of(context).showSnackBar(

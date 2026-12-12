@@ -22,7 +22,10 @@ extension YouTubeStringExtension on String {
 
     if (uri != null) {
       // Handle youtube.com URLs
-      if (uri.host.contains('youtube.com')) {
+      if (uri.host == 'youtube.com' ||
+          uri.host.endsWith('.youtube.com') ||
+          uri.host == 'youtube-nocookie.com' ||
+          uri.host.endsWith('.youtube-nocookie.com')) {
         // Check for 'v' parameter in query
         String? vId = uri.queryParameters['v'];
         if (vId != null && idRegExp.hasMatch(vId)) {
@@ -61,7 +64,7 @@ extension YouTubeStringExtension on String {
       }
 
       // Handle youtu.be URLs
-      if (uri.host.contains('youtu.be')) {
+      if (uri.host == 'youtu.be' || uri.host == 'www.youtu.be') {
         List<String> pathSegments = uri.pathSegments;
         if (pathSegments.isNotEmpty) {
           String id = pathSegments[0];
@@ -72,28 +75,6 @@ extension YouTubeStringExtension on String {
       }
     }
 
-    // Fallback: extract ID using a regular expression
-    final RegExp regex = RegExp(
-      r'^(?:https?:\/\/)?' // Optional scheme
-      r'(?:www\.)?' // Optional www
-      r'(?:m\.)?' // Optional mobile prefix
-      r'(?:youtube\.com|youtu\.be|youtube-nocookie\.com)' // Domain
-      r'(?:\/(?:[\w\-]+\?v=|embed\/|v\/|e\/|live\/|watch\?v=))?' // Optional path prefixes
-      r'([\w\-]{11})' // Video ID
-      r'(?:\S+)?$', // Optional query parameters
-      caseSensitive: false,
-      multiLine: false,
-    );
-
-    Match? match = regex.firstMatch(input);
-    if (match != null && match.groupCount >= 1) {
-      String id = match.group(1)!;
-      if (idRegExp.hasMatch(id)) {
-        return id;
-      }
-    }
-
-    // Return null if no video ID is found
     return null;
   }
 }

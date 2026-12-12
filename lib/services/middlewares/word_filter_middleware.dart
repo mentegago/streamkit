@@ -13,7 +13,7 @@ class WordFilterMiddleware implements Middleware {
   Future<Message?> process(Message message) async {
     if (message is! ChatMessage) return message;
 
-    final rules = _config.chatToSpeechConfiguration.wordFilterRules;
+    final rules = _config.get(Settings.wordFilterRules);
     if (rules.isEmpty) return message;
 
     final text = message.suggestedSpeechMessage;
@@ -24,7 +24,7 @@ class WordFilterMiddleware implements Middleware {
           caseInsensitive: !rule.caseSensitive,
         ));
 
-    final isWhitelist = _config.chatToSpeechConfiguration.isWordlistWhitelist;
+    final isWhitelist = _config.get(Settings.isWordlistWhitelist);
 
     if (isWhitelist) {
       return matchesAny ? message : null;

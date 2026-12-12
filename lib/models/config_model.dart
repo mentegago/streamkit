@@ -1,151 +1,89 @@
-import 'package:fluent_ui/fluent_ui.dart';
-import 'package:streamkit_tts/models/chat_to_speech_config_model.dart';
-import 'package:streamkit_tts/models/enums/languages_enum.dart';
-import 'package:streamkit_tts/models/enums/app_theme_mode.dart';
-import 'package:streamkit_tts/models/enums/tts_source.dart';
-import 'package:streamkit_tts/models/replace_string_rule.dart';
-import 'package:streamkit_tts/models/word_filter_rule.dart';
+import 'dart:async';
+import 'package:flutter/widgets.dart';
+import 'package:provider/provider.dart';
+import 'package:collection/collection.dart';
+import '../services/settings_repository.dart';
+import 'chat_to_speech_config_model.dart';
+import 'enums/languages_enum.dart';
+import 'enums/message_source.dart';
+export 'chat_to_speech_config_model.dart';
 
 class Config extends ChangeNotifier {
-  ChatToSpeechConfiguration chatToSpeechConfiguration;
-
-  Config({
-    required this.chatToSpeechConfiguration,
-  });
-
-  void setEnabled(bool enabled) {
-    chatToSpeechConfiguration =
-        chatToSpeechConfiguration.copyWith(enabled: enabled);
-    notifyListeners();
+  final SettingsRepository repository;
+  Config(this.repository) {
+    repository.changed = notifyListeners;
   }
-
-  void setChatToSpeechConfiguration(ChatToSpeechConfiguration configuration) {
-    chatToSpeechConfiguration = configuration;
-    notifyListeners();
-  }
-
-  void setChannelUsernames(Set<String> username) {
-    chatToSpeechConfiguration = chatToSpeechConfiguration.copyWith(
-      channels: username,
-    );
-    notifyListeners();
-  }
-
-  void setYouTubeVideoId(String videoId) {
-    chatToSpeechConfiguration = chatToSpeechConfiguration.copyWith(
-      youtubeVideoId: videoId,
-    );
-    notifyListeners();
-  }
+  T get<T>(SettingKey<T> key) => repository.current.get(key);
+  Stream<T> watch<T>(SettingKey<T> key) => Stream<T>.multi((sink) {
+        void emit() => sink.add(get(key));
+        addListener(emit);
+        sink.onCancel = () => removeListener(emit);
+        emit();
+      }).distinct(const DeepCollectionEquality().equals);
+  void update(AppSettings next, {bool immediate = false}) =>
+      repository.update(next, immediate: immediate);
 
   void setLanguage(Language language, {required bool enabled}) {
+    final next = {...get(Settings.languages)};
     if (enabled) {
-      setChatToSpeechConfiguration(
-        chatToSpeechConfiguration.copyWith(
-          languages: {...chatToSpeechConfiguration.languages, language},
-        ),
-      );
+      next.add(language);
     } else {
-      setChatToSpeechConfiguration(
-        chatToSpeechConfiguration.copyWith(
-          languages: chatToSpeechConfiguration.languages
-              .where((e) => e != language)
-              .toSet(),
-        ),
-      );
+      next.remove(language);
     }
+    Settings.languages.set(this, next);
   }
 
-  void setBsrSpecificConfig({
-    bool? readBsr,
-    bool? readBsrSafely,
-  }) {
-    setChatToSpeechConfiguration(
-      chatToSpeechConfiguration.copyWith(
-        readBsr: readBsr ?? chatToSpeechConfiguration.readBsr,
-        readBsrSafely: readBsrSafely ?? chatToSpeechConfiguration.readBsrSafely,
-      ),
-    );
+  String normalizeUser(MessageSource source, String input) =>
+      source == MessageSource.youtube
+          ? input.trim()
+          : input.trim().toLowerCase();
+
+  String? validateUser(MessageSource source, String input, String? previous) {
+    final id = normalizeUser(source, input);
+    if (id.isEmpty ||
+        id.contains(RegExp(r'\s')) ||
+        (source == MessageSource.youtube && id.startsWith('@'))) {
+      return 'Enter a valid identifier.';
+    }
+    if (id != previous && get(Settings.users(source)).contains(id)) {
+      return 'Already on this list.';
+    }
+    return null;
   }
 
-  void setTtsConfig({
-    bool? readUsername,
-    bool? ignoreEmptyMessage,
-    bool? ignoreExclamationMark,
-    bool? ignoreEmotes,
-    bool? ignoreBttvEmotes,
-    bool? ignoreFfzEmotes,
-    bool? ignoreUrls,
-    bool? ignoreVtuberGroupName,
-  }) {
-    setChatToSpeechConfiguration(
-      chatToSpeechConfiguration.copyWith(
-        readUsername: readUsername ?? chatToSpeechConfiguration.readUsername,
-        ignoreEmptyMessage:
-            ignoreEmptyMessage ?? chatToSpeechConfiguration.ignoreEmptyMessage,
-        ignoreExclamationMark: ignoreExclamationMark ??
-            chatToSpeechConfiguration.ignoreExclamationMark,
-        ignoreEmotes: ignoreEmotes ?? chatToSpeechConfiguration.ignoreEmotes,
-        ignoreBttvEmotes:
-            ignoreBttvEmotes ?? chatToSpeechConfiguration.ignoreBttvEmotes,
-        ignoreUrls: ignoreUrls ?? chatToSpeechConfiguration.ignoreUrls,
-        ignoreVtuberGroupName: ignoreVtuberGroupName ??
-            chatToSpeechConfiguration.ignoreVtuberGroupName,
-      ),
-    );
+  void editUser(MessageSource source, {String? previous, String? value}) {
+    final key = Settings.users(source);
+    final users = {...get(key)}..remove(previous);
+    if (value != null) {
+      users.add(normalizeUser(source, value));
+    }
+    var next = key.put(repository.current, users);
+    if (previous != null && source == MessageSource.youtube) {
+      next = Settings.legacyIds
+          .put(next, {...get(Settings.legacyIds)}..remove(previous));
+    }
+    update(next);
   }
 
-  void setVolume(double volume) {
-    setChatToSpeechConfiguration(
-      chatToSpeechConfiguration.copyWith(
-        volume: volume,
-      ),
-    );
+  @override
+  void dispose() {
+    repository.changed = null;
+    super.dispose();
   }
+}
 
-  void setTtsSource(TtsSource source) {
-    setChatToSpeechConfiguration(
-      chatToSpeechConfiguration.copyWith(
-        ttsSource: source,
-      ),
-    );
+extension WriteSetting<T> on SettingKey<T> {
+  void set(Config config, T value, {bool immediate = false}) {
+    if (const DeepCollectionEquality().equals(config.get(this), value)) return;
+    var next = put(config.repository.current, value);
+    if (this == Settings.rememberLastVideo && value == false) {
+      next = Settings.lastVideo.put(next, '');
+    }
+    config.update(next, immediate: immediate);
   }
+}
 
-  void setUserFilter(
-      {required Set<String> usernames, required bool isWhitelistingFilter}) {
-    setChatToSpeechConfiguration(
-      chatToSpeechConfiguration.copyWith(
-        isWhitelistingFilter: isWhitelistingFilter,
-        filteredUserIds: usernames,
-      ),
-    );
-  }
-
-  void setThemeMode(AppThemeMode themeMode) {
-    setChatToSpeechConfiguration(
-      chatToSpeechConfiguration.copyWith(
-        themeMode: themeMode,
-      ),
-    );
-  }
-
-  void setWordFilter({
-    required List<WordFilterRule> rules,
-    required bool isWhitelistingFilter,
-  }) {
-    setChatToSpeechConfiguration(
-      chatToSpeechConfiguration.copyWith(
-        wordFilterRules: rules,
-        isWordlistWhitelist: isWhitelistingFilter,
-      ),
-    );
-  }
-
-  void setReplaceStringRules(List<ReplaceStringRule> rules) {
-    setChatToSpeechConfiguration(
-      chatToSpeechConfiguration.copyWith(
-        replaceStringRules: rules,
-      ),
-    );
-  }
+extension ReadSetting on BuildContext {
+  T watchSetting<T>(SettingKey<T> key) =>
+      select<Config, T>((config) => config.get(key));
 }

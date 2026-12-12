@@ -1,3 +1,4 @@
+import '../../models/enums/message_source.dart';
 import 'package:streamkit_tts/models/enums/languages_enum.dart';
 import 'package:streamkit_tts/models/messages/chat_message.dart';
 import 'package:streamkit_tts/models/messages/message.dart';
@@ -18,9 +19,10 @@ class DevCommandsMiddleware implements Middleware {
   @override
   Future<Message?> process(Message message) async {
     if (message is! ChatMessage) return message;
-    if (message.username.toLowerCase() != "mentegagoreng" &&
-        message.username.toLowerCase().trim() !=
-            "Mentega Goreng 【Negi no Tomodachi】".toLowerCase()) return message;
+    if (message.source != MessageSource.twitch ||
+        message.username.toLowerCase() != 'mentegagoreng') {
+      return message;
+    }
 
     switch (message.rawMessage.trim()) {
       case "!updatenamefixlist":

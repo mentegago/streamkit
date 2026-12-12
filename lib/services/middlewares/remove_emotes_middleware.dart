@@ -1,3 +1,4 @@
+import '../../models/enums/message_source.dart';
 import 'dart:math';
 
 import 'package:streamkit_tts/models/config_model.dart';
@@ -15,9 +16,10 @@ class RemoveEmotesMiddleware implements Middleware {
   @override
   Future<Message?> process(Message message) async {
     if (message is! ChatMessage) return message;
-    if (!_config.chatToSpeechConfiguration.ignoreEmotes) return message;
+    if (!_config.get(Settings.ignoreEmotes)) return message;
 
-    final emoteList = _config.chatToSpeechConfiguration.ignoreBttvEmotes
+    final emoteList = message.source == MessageSource.twitch &&
+            _config.get(Settings.ignoreBttvEmotes)
         ? message.emoteList
         : <String>[];
 

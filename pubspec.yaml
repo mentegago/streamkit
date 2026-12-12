@@ -54,6 +54,8 @@ dependencies:
   collection: ^1.16.0
   audioplayers: ^6.0.0
   twitch_chat: ^1.3.2
+  file_selector: ^1.1.0
+  path: ^1.9.1
 flex_color_scheme: ^8.0.2
 
 dev_dependencies:

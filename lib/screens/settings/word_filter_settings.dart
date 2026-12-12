@@ -1,3 +1,4 @@
+import 'rule_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:streamkit_tts/models/config_model.dart';
@@ -26,7 +27,7 @@ class _FilterModeConfigGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isWhitelist = context.select(
-      (Config config) => config.chatToSpeechConfiguration.isWordlistWhitelist,
+      (Config config) => config.get(Settings.isWordlistWhitelist),
     );
 
     return ConfigContainer(
@@ -52,10 +53,7 @@ class _FilterModeConfigGroup extends StatelessWidget {
           selectedValue: isWhitelist,
           onChanged: (value) {
             final config = context.read<Config>();
-            config.setWordFilter(
-              rules: config.chatToSpeechConfiguration.wordFilterRules,
-              isWhitelistingFilter: value,
-            );
+            Settings.isWordlistWhitelist.set(config, value);
           },
         ),
       ],
@@ -69,11 +67,11 @@ class _WordListConfigGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final rules = context.select(
-      (Config config) => config.chatToSpeechConfiguration.wordFilterRules,
+      (Config config) => config.get(Settings.wordFilterRules),
     );
 
     final isWhitelist = context.select(
-      (Config config) => config.chatToSpeechConfiguration.isWordlistWhitelist,
+      (Config config) => config.get(Settings.isWordlistWhitelist),
     );
 
     final theme = Theme.of(context);
@@ -95,7 +93,7 @@ class _WordListConfigGroup extends StatelessWidget {
       children: [
         if (rules.isNotEmpty) ...[
           for (int i = 0; i < rules.length; i++) ...[
-            _WordListItem(rule: rules[i], index: i),
+            _WordListItem(rule: rules[i]),
             if (i < rules.length - 1) const Divider(height: 1, indent: 48),
           ],
         ],
@@ -150,12 +148,11 @@ class _AddWordButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isWhitelist = context.select(
-      (Config config) => config.chatToSpeechConfiguration.isWordlistWhitelist,
+      (Config config) => config.get(Settings.isWordlistWhitelist),
     );
 
     return FilledButton.icon(
-      onPressed: () =>
-          _showWordDialog(context, existingRule: null, index: null),
+      onPressed: () => _showWordDialog(context, existingRule: null),
       icon: const Icon(Icons.add, size: 18),
       label: Text(isWhitelist ? "Allow Word" : "Block Word"),
       style: FilledButton.styleFrom(
@@ -172,7 +169,6 @@ class _AddWordButton extends StatelessWidget {
 void _showWordDialog(
   BuildContext context, {
   required WordFilterRule? existingRule,
-  required int? index,
 }) {
   final wordController = TextEditingController(text: existingRule?.word ?? '');
   final formKey = GlobalKey<FormState>();
@@ -208,7 +204,7 @@ void _showWordDialog(
                 onFieldSubmitted: (_) {
                   if (formKey.currentState!.validate()) {
                     _saveRule(context, wordController, caseSensitive, wholeWord,
-                        index, existingRule?.id);
+                        existingRule?.id);
                     Navigator.of(context).pop();
                   }
                 },
@@ -240,7 +236,7 @@ void _showWordDialog(
             onPressed: () {
               if (formKey.currentState!.validate()) {
                 _saveRule(context, wordController, caseSensitive, wholeWord,
-                    index, existingRule?.id);
+                    existingRule?.id);
                 Navigator.of(context).pop();
               }
             },
@@ -257,12 +253,9 @@ void _saveRule(
   TextEditingController wordController,
   bool caseSensitive,
   bool wholeWord,
-  int? index,
   String? existingId,
 ) {
   final config = context.read<Config>();
-  final rules = List<WordFilterRule>.from(
-      config.chatToSpeechConfiguration.wordFilterRules);
   final newRule = WordFilterRule(
     id: existingId,
     word: wordController.text,
@@ -270,23 +263,13 @@ void _saveRule(
     wholeWord: wholeWord,
   );
 
-  if (index != null) {
-    rules[index] = newRule;
-  } else {
-    rules.add(newRule);
-  }
-
-  config.setWordFilter(
-    rules: rules,
-    isWhitelistingFilter: config.chatToSpeechConfiguration.isWordlistWhitelist,
-  );
+  config.words.save(newRule);
 }
 
 class _WordListItem extends StatelessWidget {
   final WordFilterRule rule;
-  final int index;
 
-  const _WordListItem({required this.rule, required this.index});
+  const _WordListItem({required this.rule});
 
   @override
   Widget build(BuildContext context) {
@@ -319,8 +302,7 @@ class _WordListItem extends StatelessWidget {
             ),
           ),
           IconButton(
-            onPressed: () =>
-                _showWordDialog(context, existingRule: rule, index: index),
+            onPressed: () => _showWordDialog(context, existingRule: rule),
             icon: const Icon(Icons.edit),
             tooltip: 'Edit word',
             style: IconButton.styleFrom(
@@ -341,17 +323,8 @@ class _WordListItem extends StatelessWidget {
     );
   }
 
-  void _removeRule(BuildContext context) {
-    final config = context.read<Config>();
-    final rules = List<WordFilterRule>.from(
-        config.chatToSpeechConfiguration.wordFilterRules);
-    rules.removeWhere((r) => r.id == rule.id);
-    config.setWordFilter(
-      rules: rules,
-      isWhitelistingFilter:
-          config.chatToSpeechConfiguration.isWordlistWhitelist,
-    );
-  }
+  void _removeRule(BuildContext context) =>
+      context.read<Config>().words.remove(rule.id);
 }
 
 class _Badge extends StatelessWidget {

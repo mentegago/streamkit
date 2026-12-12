@@ -11,7 +11,7 @@ class SkipEmptyMiddleware implements Middleware {
   @override
   Future<Message?> process(Message message) async {
     if (message is! ChatMessage) return message;
-    if (!_config.chatToSpeechConfiguration.ignoreEmptyMessage) return message;
+    if (!_config.get(Settings.ignoreEmptyMessage)) return message;
     if (message.suggestedSpeechMessage.trim().isNotEmpty) return message;
 
     return null;

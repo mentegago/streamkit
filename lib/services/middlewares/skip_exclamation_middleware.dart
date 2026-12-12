@@ -11,7 +11,7 @@ class SkipExclamationMiddleware implements Middleware {
   @override
   Future<Message?> process(Message message) async {
     if (message is! ChatMessage) return message;
-    if (_config.chatToSpeechConfiguration.ignoreExclamationMark &&
+    if (_config.get(Settings.ignoreExclamationMark) &&
         message.suggestedSpeechMessage.startsWith("!")) {
       return null;
     }

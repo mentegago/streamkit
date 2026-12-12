@@ -13,7 +13,7 @@ class ReplaceStringsMiddleware implements Middleware {
   Future<Message?> process(Message message) async {
     if (message is! ChatMessage) return message;
 
-    final rules = _config.chatToSpeechConfiguration.replaceStringRules;
+    final rules = _config.get(Settings.replaceStringRules);
     if (rules.isEmpty) return message;
 
     String result = message.suggestedSpeechMessage;

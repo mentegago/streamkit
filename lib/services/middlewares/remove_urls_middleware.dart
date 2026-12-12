@@ -12,7 +12,7 @@ class RemoveUrlsMiddleware implements Middleware {
   @override
   Future<Message?> process(Message message) async {
     if (message is! ChatMessage) return message;
-    if (!_config.chatToSpeechConfiguration.ignoreUrls) return message;
+    if (!_config.get(Settings.ignoreUrls)) return message;
 
     return message.copyWith(
       suggestedSpeechMessage: message.suggestedSpeechMessage.removeUrls(),

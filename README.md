@@ -7,10 +7,7 @@
 
 **This app is still in early stage.**
 
-![Screenshot](screenshots/streamkit_screenshot.png)
-
-
-StreamKit Chat Reader is a free Twitch chat reader (text-to-speech) app that supports Indonesian, English, and Japanese simultaneously. StreamKit automatically detects the language of each chat message and read with the appropriate TTS.
+StreamKit reads Twitch and YouTube live chat aloud, individually or together. Both sources share a speech queue with automatic language detection.
 
 StreamKit is designed for my streaming use cases ([https://twitch.tv/mentegagoreng](https://twitch.tv/mentegagoreng)), therefore some of the features will be tailored towards my needs, such as Beat Saber specific reading.
 
@@ -19,12 +16,19 @@ Feel free to suggest feature or report bug at the [Issues](https://github.com/me
 If you're a streamer and need support for another language, please also submit in [Issues](https://github.com/mentegago/streamkit/issues). The currently supported languages (Indonesian, English, and Japanese) are based on my audiences.
 
 ## Usage
-Download the latest version at [the release page](https://github.com/mentegago/streamkit/releases/latest). Download the zip file (**be aware to download "StreamKit" archive, not the "Source Code" archive!**), extract, and run `streamkit_tts.exe`. Follow the instruction in the app.
+Install the Windows installer from [Releases](https://github.com/mentegago/streamkit/releases/latest). Choose Twitch or YouTube, then add the other source whenever you need it.
+
+- Enter a Twitch channel name. Twitch resumes on launch if it was running at exit and resume is enabled.
+- Paste a YouTube stream URL or video ID for each session. Remembering the last video enables a history button without starting it automatically.
+- Stop clears that source’s waiting messages. Remove source also hides its card and keeps its filters. A message already playing finishes normally.
+- In Settings, set separate user lists for Twitch usernames and case-sensitive YouTube channel IDs. Re-enter legacy lowercased IDs for exact matching.
+- The first run imports config.json and config_youtube.json from Documents/Mentega StreamKit/Chat Reader. If shared preferences differ, choose a source. Keep the originals for rollback.
+- Settings → Configuration opens the application support directory containing settings.json and its backup. Exports exclude the session. Import and reset stop both chats.
 
 ## Building
 This app is written with [Flutter on Desktop](https://flutter.dev/multi-platform/desktop). You'll need **Flutter** SDK to be installed as well as everything [required to build a Flutter Windows app](https://docs.flutter.dev/desktop#additional-windows-requirements). 
 
-This app has not been tested to run on macOS or Linux, however, the libraries used in this project are all crossplatform, so I don't think there should be any issue building for other platforms.
+Run `flutter pub get`, `flutter test` and `flutter build windows --release`. The Windows workflow packages one installer. The existing Twitch installer ID and app-ttv.json update feed are retained. The old YouTube installer has a separate uninstall entry.
 
 ## Credits
 App icon is butter emoji from Twemoji.

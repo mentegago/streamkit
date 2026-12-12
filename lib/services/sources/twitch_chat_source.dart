@@ -1,140 +1,85 @@
+import 'dart:async';
 import 'dart:convert';
-
 import 'package:collection/collection.dart';
-import 'package:rxdart/rxdart.dart';
-import 'package:streamkit_tts/models/config_model.dart';
-import 'package:streamkit_tts/models/messages/chat_message.dart' as streamkit;
-import 'package:streamkit_tts/models/messages/message.dart';
-import 'package:streamkit_tts/services/sources/source_service.dart';
+import '../../models/enums/message_source.dart';
+import '../../models/messages/chat_message.dart' as streamkit;
+import 'source_service.dart';
 import 'package:twitch_chat/twitch_chat.dart';
 import 'package:http/http.dart' as http;
 
-class TwitchChatSource implements SourceService {
-  final _messageSubject = PublishSubject<Message>();
-  final _statusSubject = PublishSubject<SourceStatus>();
-  final Config _config;
-
+class TwitchChatSource extends SourceService {
   List<String> _globalBttvEmotes = [];
   List<String> _channelBttvEmotes = [];
-
   TwitchChat? _twitchChat;
-
-  TwitchChatSource({required Config config}) : _config = config {
-    _config.addListener(_onConfigChange);
-    _onConfigChange();
-  }
-
+  StreamSubscription? _messages;
+  final _client = http.Client();
   @override
-  Stream<Message> getMessageStream() {
-    return _messageSubject.stream;
-  }
+  void connect(String channel) {
+    final twitchChat = TwitchChat(channel, 'justinfan1243', '',
+        onConnected: () => connected(),
+        onDone: () => failed('Chat disconnected.'),
+        onError: () => failed('Unable to reach Twitch.'));
+    _twitchChat = twitchChat;
+    _messages = twitchChat.chatStream.map((message) {
+      final rawMessage = message.message.trim();
+      final emotePositions = message.emotes.values.flattened
+          .map((positions) {
+            if (positions is! List<dynamic>) return null;
+            if (positions.length != 2) return null;
 
-  @override
-  Stream<SourceStatus> getStatusStream() {
-    return _statusSubject.stream;
-  }
+            final startPosition = int.tryParse(positions.first.toString());
+            final endPosition = int.tryParse(positions.last.toString());
 
-  void _onConfigChange() {
-    if (_config.chatToSpeechConfiguration.enabled &&
-        _config.chatToSpeechConfiguration.channels.isNotEmpty) {
-      connect(channel: _config.chatToSpeechConfiguration.channels.first);
-    } else {
-      disconnect();
-    }
-  }
+            if (startPosition == null || endPosition == null) return null;
 
-  void connect({required String channel}) async {
-    if (_twitchChat == null) {
-      final twitchChat = TwitchChat(
-        channel,
-        'justinfan1243',
-        '',
-        onDone: () {
-          _statusSubject.add(SourceStatus.inactive);
-          disconnect();
-        },
-        onError: () {
-          _statusSubject.add(SourceStatus.inactive);
-          disconnect();
-          connect(channel: channel);
-        },
+            return streamkit.EmotePosition(
+              startPosition: startPosition,
+              endPosition: endPosition,
+            );
+          })
+          .nonNulls
+          .toList();
+
+      final thirdPartyEmotes = [..._globalBttvEmotes, ..._channelBttvEmotes];
+
+      return streamkit.ChatMessage(
+        source: MessageSource.twitch,
+        id: DateTime.now().millisecondsSinceEpoch.toString(),
+        username: message.username,
+        userId: message.authorId,
+        suggestedSpeechMessage: rawMessage,
+        rawMessage: rawMessage,
+        emotePositions: emotePositions,
+        emoteList: thirdPartyEmotes,
       );
-      _twitchChat = twitchChat;
-      twitchChat.connect();
-
-      try {
-        _fetchChannelBttvEmotes();
-        _fetchGlobalBttvEmotes();
-      } catch (_) {}
-
-      twitchChat.isConnected.addListener(() {
-        if (twitchChat.isConnected.value) {
-          _statusSubject.add(SourceStatus.active);
-        } else {
-          _statusSubject.add(SourceStatus.inactive);
-        }
-      });
-
-      twitchChat.chatStream.map((message) {
-        final rawMessage = message.message.trim();
-        final emotePositions = message.emotes.values.flattened
-            .map((positions) {
-              if (positions is! List<dynamic>) return null;
-              if (positions.length != 2) return null;
-
-              final startPosition = int.tryParse(positions.first);
-              final endPosition = int.tryParse(positions.last);
-
-              if (startPosition == null || endPosition == null) return null;
-
-              return streamkit.EmotePosition(
-                startPosition: startPosition,
-                endPosition: endPosition,
-              );
-            })
-            .nonNulls
-            .toList();
-
-        final thirdPartyEmotes = [..._globalBttvEmotes, ..._channelBttvEmotes];
-
-        return streamkit.ChatMessage(
-          id: DateTime.now().millisecondsSinceEpoch.toString(),
-          username: message.username,
-          userId: message.authorId,
-          suggestedSpeechMessage: rawMessage,
-          rawMessage: rawMessage,
-          emotePositions: emotePositions,
-          emoteList: thirdPartyEmotes,
-        );
-      }).listen((message) {
-        _messageSubject.add(message);
-      });
-    } else if (channel != _twitchChat?.channel) {
-      disconnect();
-      connect(channel: channel);
-    }
+    }).listen(message, onError: (_) => failed('Chat disconnected.'));
+    twitchChat.connect();
+    _fetchChannelBttvEmotes(channel);
+    _fetchGlobalBttvEmotes();
   }
 
-  void disconnect() {
+  @override
+  void close() {
+    _messages?.cancel();
     _twitchChat?.close();
-    _twitchChat = null;
+    _client.close();
   }
 
-  void _fetchChannelBttvEmotes() async {
+  void _fetchChannelBttvEmotes(String channel) async {
     _channelBttvEmotes = [];
 
     try {
       final url = Uri.parse(
-        "https://decapi.me/bttv/emotes/${_config.chatToSpeechConfiguration.channels.first}",
+        "https://decapi.me/bttv/emotes/$channel",
       );
-      final response = await http.get(url);
+      final response = await _client.get(url);
       if (response.statusCode != 200) return;
       if (!RegExp(r'^[a-zA-Z0-9 ]+$').hasMatch(response.body)) return;
 
       final emotes = response.body.split(' ');
       _channelBttvEmotes = emotes;
     } catch (_) {
-      rethrow;
+      return; // Optional emote metadata.
     }
   }
 
@@ -143,7 +88,7 @@ class TwitchChatSource implements SourceService {
 
     try {
       final url = Uri.parse("https://api.betterttv.net/3/cached/emotes/global");
-      final response = await http.get(url);
+      final response = await _client.get(url);
       final List<dynamic> json = jsonDecode(response.body);
 
       _globalBttvEmotes = json
@@ -151,7 +96,7 @@ class TwitchChatSource implements SourceService {
           .map((emote) => emote['code'] as String)
           .toList();
     } catch (_) {
-      rethrow;
+      return; // Optional emote metadata.
     }
   }
 }
