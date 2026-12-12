@@ -6,7 +6,7 @@ class MenuSettings extends StatelessWidget {
   final String? subtitle;
   final Widget? left;
   final Widget? right;
-  final Function() onPressed;
+  final VoidCallback? onPressed;
 
   const MenuSettings({
     super.key,
@@ -68,9 +68,7 @@ class MenuSettings extends StatelessWidget {
         foregroundColor: theme.textTheme.bodyMedium?.color,
         textStyle: theme.textTheme.bodyMedium,
       ),
-      onPressed: () {
-        onPressed();
-      },
+      onPressed: onPressed,
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 4.0, horizontal: 16.0),
         child: ConstrainedBox(

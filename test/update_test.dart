@@ -13,10 +13,13 @@ import 'package:streamkit_tts/app_version.dart';
 import 'package:streamkit_tts/models/config_model.dart';
 import 'package:streamkit_tts/screens/home/home.dart';
 import 'package:streamkit_tts/screens/home/widgets/main_control.dart';
+import 'package:streamkit_tts/screens/settings/config_group/update_config_group.dart';
 import 'package:streamkit_tts/services/settings_repository.dart';
 import 'package:streamkit_tts/services/sources/source_manager.dart';
 import 'package:streamkit_tts/services/updates/release.dart';
 import 'package:streamkit_tts/services/version_check_service.dart';
+import 'package:streamkit_tts/widgets/config_container.dart';
+import 'package:streamkit_tts/widgets/switch_settings.dart';
 
 void main() {
   late Directory dir;
@@ -209,6 +212,39 @@ void main() {
     await service.onExit();
     expect(launches, isEmpty);
   });
+  testWidgets('update actions align with settings switches', (tester) async {
+    metadata['releaseNotesUrl'] = 'https://example.org/notes';
+    await tester.runAsync(() => service.check());
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: service,
+      child: MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 600,
+            child: Column(children: [
+              ConfigContainer(title: 'Preferences', children: [
+                SwitchSettings(
+                  title: 'Example',
+                  left: const Icon(Icons.settings),
+                  isChecked: true,
+                  onChanged: (_) {},
+                )
+              ]),
+              const UpdateConfigGroup(),
+            ]),
+          ),
+        ),
+      ),
+    ));
+    final left = tester.getTopLeft(find.text('Example')).dx;
+    for (final label in ['Check for updates', 'Release notes']) {
+      expect(tester.getTopLeft(find.text(label)).dx, left);
+    }
+    expect(find.textContaining('StreamKit 1.2 is available.'), findsOneWidget);
+    expect(find.byType(Divider), findsOneWidget);
+    expect(find.byType(Switch), findsOneWidget);
+  });
+
   Future<void> pumpHome(WidgetTester tester) =>
       tester.pumpWidget(MultiProvider(providers: [
         ChangeNotifierProvider.value(value: config),
