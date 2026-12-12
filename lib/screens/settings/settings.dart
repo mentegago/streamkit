@@ -1,4 +1,5 @@
 import '../../widgets/menu_settings.dart';
+import 'config_group/update_config_group.dart';
 import 'package:provider/provider.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -28,6 +29,7 @@ class SettingsScreen extends StatelessWidget {
           FilterConfig(),
           IntegrationsConfigGroup(),
           ThemeConfigGroup(),
+          UpdateConfigGroup(),
           _StorageSettings(),
         ],
       );

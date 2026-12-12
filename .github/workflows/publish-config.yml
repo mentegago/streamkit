@@ -1,0 +1,54 @@
+name: Publish StreamKit update
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Retry an already published stable release
+        required: true
+        type: string
+
+permissions:
+  contents: read
+concurrency: streamkit-config-release
+
+jobs:
+  publish:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+          persist-credentials: false
+      - name: Fetch the published installer and signed manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]
+          test "$(gh release view "$TAG" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" = false
+          gh release download "$TAG" -D release -p streamkit-update.json -p "StreamKit_${TAG}_Setup.exe"
+      - uses: actions/checkout@v4
+        with:
+          repository: mentegago/streamkit-config
+          ref: master
+          path: config
+          token: ${{ secrets.STREAMKIT_CONFIG_TOKEN }}
+          persist-credentials: false
+      - name: Verify signature and update Windows metadata
+        env:
+          STREAMKIT_UPDATE_KEY: ${{ vars.STREAMKIT_UPDATE_KEY }}
+        run: node tool/release.mjs publish release "$TAG" config/public/app.json
+      - uses: peter-evans/create-pull-request@v8
+        with:
+          path: config
+          token: ${{ secrets.STREAMKIT_CONFIG_TOKEN }}
+          branch: automation/streamkit-release
+          base: master
+          add-paths: public/app.json
+          title: Publish StreamKit ${{ env.TAG }}
+          commit-message: Publish StreamKit ${{ env.TAG }}
+          body: Verified the signed Windows installer against the published release. Merge to deploy via Pages.

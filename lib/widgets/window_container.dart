@@ -1,4 +1,4 @@
-import '../models/config_model.dart';
+import '../app_version.dart';
 import 'package:bitsdojo_window/bitsdojo_window.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -18,9 +18,6 @@ class WindowContainer extends HookWidget {
   @override
   Widget build(BuildContext context) {
     final isHovered = useState(false);
-    final version = context.select(
-      (VersionCheckService version) => version.currentVersion,
-    );
 
     return Stack(
       children: [
@@ -37,7 +34,7 @@ class WindowContainer extends HookWidget {
                     duration: Durations.short1,
                     opacity: isHovered.value && showWindowButtons ? 0.6 : 0.0,
                     child: Text(
-                      version == null ? "StreamKit" : "StreamKit $version",
+                      "StreamKit $appDisplayVersion",
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ),
@@ -90,7 +87,7 @@ class _WindowButtons extends StatelessWidget {
         CloseWindowButton(
             colors: closeButtonColors,
             onPressed: () async {
-              await context.read<Config>().repository.flush();
+              await context.read<VersionCheckService>().onExit();
               appWindow.close();
             }),
       ],

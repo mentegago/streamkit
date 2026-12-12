@@ -25,11 +25,14 @@ Install the Windows installer from [Releases](https://github.com/mentegago/strea
 - In Settings, set separate user lists for Twitch usernames and case-sensitive YouTube channel IDs. Re-enter legacy lowercased IDs for exact matching.
 - On first launch, StreamKit imports settings from Documents/Mentega StreamKit/Chat Reader. If both files exist, it uses config.json and shows the YouTube card. If only config_youtube.json exists, it imports YouTube settings. Both original files stay intact.
 - Settings → Configuration opens the application support directory containing settings.json and its backup. Exports exclude the session. Import and reset stop both chats.
+- Settings → Updates controls automatic downloads and installation. By default, StreamKit installs a ready update when you close the app. Use **Restart now** to install it sooner.
 
 ## Building
 This app is written with [Flutter on Desktop](https://flutter.dev/multi-platform/desktop). You'll need **Flutter** SDK to be installed as well as everything [required to build a Flutter Windows app](https://docs.flutter.dev/desktop#additional-windows-requirements). 
 
-Run `flutter pub get`, `flutter test` and `flutter build windows --release`. The Windows workflow packages one installer. The existing Twitch installer ID and app-ttv.json update feed are retained. The old YouTube installer has a separate uninstall entry.
+Run `flutter pub get`, `flutter test` and `flutter build windows --release`. Twitch and YouTube share one Windows installer and one signed update feed at `streamkit-config/public/app.json`.
+
+See [Windows updates](docs/windows-updates.md) for signing, deployment and testing.
 
 ## Credits
 App icon is butter emoji from Twemoji.

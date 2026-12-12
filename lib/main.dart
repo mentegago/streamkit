@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'dart:ui' show AppExitResponse;
@@ -54,14 +55,15 @@ void main() async {
   await repository.load();
   final config = Config(repository);
   final sources = SourceManager(config);
+  final versionCheckService = VersionCheckService(config);
   AppLifecycleListener(onExitRequested: () async {
-    await repository.flush();
+    await versionCheckService.onExit();
     return AppExitResponse.exit;
   });
   final LanguageDetectionService languageDetectionService =
       AppLanguageDetectionService();
 
-  final versionCheckService = VersionCheckService();
+  unawaited(versionCheckService.start());
 
   final serverService = ServerService(baseUrl: "https://streamkit-api.nnt.gg");
 
@@ -69,10 +71,7 @@ void main() async {
     sources: sources,
     middlewares: [
       // Filter and command handler middlewares
-      DevCommandsMiddleware(
-        externalConfig: externalConfigUtil,
-        versionCheckService: versionCheckService,
-      ),
+      DevCommandsMiddleware(externalConfigUtil),
       UserFilterMiddleware(config: config),
       WordFilterMiddleware(config: config),
       BsrMiddleware(config: config),

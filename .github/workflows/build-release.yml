@@ -25,16 +25,12 @@ jobs:
         shell: bash
         run: |
           VERSION=$(grep 'appDisplayVersion' lib/app_version.dart | sed 's/.*"\(.*\)".*/\1/')
+          [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]
+          if [[ "${{ inputs.release }}" == true ]] && git show-ref --verify --quiet "refs/tags/$VERSION"; then
+            echo "Tag $VERSION already exists. Choose a new version before releasing."
+            exit 1
+          fi
           echo "version=$VERSION" >> $GITHUB_OUTPUT
-
-      - name: Create and push tag
-        if: inputs.release
-        shell: bash
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag ${{ steps.version.outputs.version }}
-          git push origin ${{ steps.version.outputs.version }}
 
       - name: Install unzip for the Flutter SDK
         run: choco install unzip -y --no-progress
@@ -49,13 +45,17 @@ jobs:
         run: flutter pub get
 
       - name: Run tests
-        run: flutter test
+        run: |
+          node --test tool/release.test.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          flutter test
 
       - name: Build Windows release
         env:
           # The pinned audio plugins still use MSVC's experimental coroutines.
           CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
-        run: flutter build windows --release
+          STREAMKIT_UPDATE_KEY: ${{ vars.STREAMKIT_UPDATE_KEY }}
+        run: flutter build windows --release --dart-define="STREAMKIT_UPDATE_KEY=$env:STREAMKIT_UPDATE_KEY"
 
       - name: Ensure Inno Setup 6 is available
         run: |
@@ -72,12 +72,24 @@ jobs:
           /DOutputDir=%CD%\installer\builds
           installer\installer.iss
 
+      - name: Test the Windows update helper
+        run: ./tool/test-helper.ps1
+
       - name: Upload installer artifact
         uses: actions/upload-artifact@v7
         with:
           name: installer
           archive: false
           path: installer/builds/StreamKit_${{ steps.version.outputs.version }}_Setup.exe
+
+      - name: Sign Windows update metadata
+        if: inputs.release
+        env:
+          STREAMKIT_UPDATE_KEY: ${{ vars.STREAMKIT_UPDATE_KEY }}
+          STREAMKIT_SIGNING_KEY: ${{ secrets.STREAMKIT_SIGNING_KEY }}
+          STREAMKIT_DOWNLOAD_URL: ${{ vars.STREAMKIT_DOWNLOAD_URL }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: node tool/release.mjs sign installer/builds "$env:VERSION"
 
       - name: Create draft GitHub Release
         if: inputs.release
@@ -86,4 +98,8 @@ jobs:
           tag_name: ${{ steps.version.outputs.version }}
           draft: true
           generate_release_notes: true
-          files: installer/builds/*.exe
+          target_commitish: ${{ github.sha }}
+          fail_on_unmatched_files: true
+          files: |
+            installer/builds/*.exe
+            installer/builds/streamkit-update.json
