@@ -1,8 +1,9 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
+import 'package:collection/collection.dart';
 import 'package:flutter/services.dart';
 import 'package:streamkit_tts/models/enums/languages_enum.dart';
-import 'package:tuple/tuple.dart';
 
 abstract class LanguageDetectionService {
   Language getLanguage(
@@ -12,159 +13,145 @@ abstract class LanguageDetectionService {
 }
 
 class AppLanguageDetectionService implements LanguageDetectionService {
-  static Map<String, dynamic> enModel = {};
-  static Map<String, dynamic> idModel = {};
-  static Map<String, dynamic> frModel = {};
+  static const _assets = {
+    Language.english: 'assets/en_ngram_model.json',
+    Language.indonesian: 'assets/id_ngram_model.json',
+    Language.french: 'assets/fr_ngram_model.json',
+  };
 
-  AppLanguageDetectionService() {
-    _loadLanguageModels();
+  final Map<Language, Map<String, int>> _ranks;
+
+  AppLanguageDetectionService._(this._ranks);
+
+  // Publish a complete, instance-local set of ranks before chat can arrive.
+  static Future<AppLanguageDetectionService> load({AssetBundle? bundle}) async {
+    final assets = bundle ?? rootBundle;
+    final models = await Future.wait(_assets.entries.map((asset) async {
+      final source = await assets.loadString(asset.value);
+      final model = jsonDecode(source) as Map<String, dynamic>;
+      final ranks =
+          model.map((gram, entry) => MapEntry(gram, entry['position'] as int));
+      return MapEntry(asset.key, ranks);
+    }));
+    return AppLanguageDetectionService._(Map.fromEntries(models));
   }
 
-  void _loadLanguageModels() async {
-    final String enJsonString =
-        await rootBundle.loadString("assets/en_ngram_model.json");
-    final String idJsonString =
-        await rootBundle.loadString("assets/id_ngram_model.json");
-    final String frJsonString =
-        await rootBundle.loadString("assets/fr_ngram_model.json");
-
-    enModel = json.decode(enJsonString);
-    idModel = json.decode(idJsonString);
-    frModel = json.decode(frJsonString);
-  }
+  static final _noise = RegExp(
+    r'(?:https?://|www\.)\S+|\S+@\S+|@\w+',
+    caseSensitive: false,
+  );
+  static final _letters = RegExp(r'\p{Letter}', unicode: true);
+  static final _latin = RegExp(r'\p{Script=Latin}', unicode: true);
+  static final _scripts = {
+    Language.japanese: RegExp(
+      r'[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]',
+      unicode: true,
+    ),
+    Language.thai: RegExp(r'\p{Script=Thai}', unicode: true),
+    Language.hindi: RegExp(r'\p{Script=Devanagari}', unicode: true),
+    Language.russian: RegExp(r'\p{Script=Cyrillic}', unicode: true),
+    Language.arabic: RegExp(r'\p{Script=Arabic}', unicode: true),
+  };
 
   @override
   Language getLanguage(
     String text, {
     required Set<Language> whitelistedLanguages,
   }) {
-    if (whitelistedLanguages.contains(Language.japanese) &&
-        (whitelistedLanguages.length == 1 || _isJapanese(text))) {
-      return Language.japanese;
+    final enabled = whitelistedLanguages;
+    if (enabled.isEmpty) return Language.english;
+    if (enabled.length == 1) return enabled.single;
+
+    final input = text.replaceAll(_noise, ' ');
+    final candidates = _ranks.keys.where(enabled.contains).toList();
+    final fallback = candidates.isEmpty ? enabled.first : candidates.first;
+    final scripts = _scripts.entries.where((s) => enabled.contains(s.key));
+    if (scripts.isNotEmpty) {
+      // Only letters vote. Digits, marks, emoji and punctuation are neutral.
+      final counts = <Language, int>{};
+      var latin = 0;
+      for (final match in _letters.allMatches(input)) {
+        final letter = match[0]!;
+        if (_latin.hasMatch(letter)) {
+          if (candidates.isNotEmpty) latin++;
+          continue;
+        }
+        for (final script in scripts) {
+          if (script.value.hasMatch(letter)) {
+            counts.update(script.key, (n) => n + 1, ifAbsent: () => 1);
+            break;
+          }
+        }
+      }
+      // On equal counts prefer Latin, then the existing script priority.
+      Language? dominant;
+      var highest = latin;
+      for (final script in scripts) {
+        final count = counts[script.key] ?? 0;
+        if (count > highest) {
+          dominant = script.key;
+          highest = count;
+        }
+      }
+      if (dominant != null) return dominant;
+      if (latin == 0) return fallback;
     }
 
-    if (whitelistedLanguages.contains(Language.thai) &&
-        (whitelistedLanguages.length == 1 || _isThai(text))) {
-      return Language.thai;
-    }
+    if (candidates.length < 2) return fallback;
+    final profile = _profile(input);
+    if (profile.isEmpty) return fallback;
 
-    if (whitelistedLanguages.contains(Language.hindi) &&
-        (whitelistedLanguages.length == 1 || _isHindi(text))) {
-      return Language.hindi;
-    }
-
-    if (whitelistedLanguages.contains(Language.russian) &&
-        (whitelistedLanguages.length == 1 || _isRussian(text))) {
-      return Language.russian;
-    }
-
-    if (whitelistedLanguages.contains(Language.arabic) &&
-        (whitelistedLanguages.length == 1 || _isArabic(text))) {
-      return Language.arabic;
-    }
-
-    final textProfile = _getLanguageProfile(text);
-
-    final enScore = Tuple2(
-      Language.english,
-      whitelistedLanguages.contains(Language.english)
-          ? _languageScore(textProfile, enModel)
-          : double.maxFinite,
-    );
-
-    final idScore = Tuple2(
-      Language.indonesian,
-      whitelistedLanguages.contains(Language.indonesian)
-          ? _languageScore(textProfile, idModel)
-          : double.maxFinite,
-    );
-
-    final frScore = Tuple2(
-      Language.french,
-      whitelistedLanguages.contains(Language.french)
-          ? _languageScore(textProfile, frModel)
-          : double.maxFinite,
-    );
-
-    final scores = [enScore, idScore, frScore]
-        .where((element) => whitelistedLanguages.contains(element.item1))
-        .toList()
-      ..sort((a, b) => a.item2.compareTo(b.item2));
-
-    return scores.isNotEmpty ? scores.first.item1 : Language.english;
-  }
-
-  bool _isJapanese(String text) {
-    return text.contains(RegExp(r'[一-龯ぁ-んァ-ン]')) ||
-        text.contains("teeeeeccchhhh");
-  }
-
-  bool _isThai(String text) {
-    return text.contains(RegExp(r'[ก-๙]'));
-  }
-
-  bool _isHindi(String text) {
-    return text.contains(RegExp(r'[\u0900-\u097F]'));
-  }
-
-  bool _isRussian(String text) {
-    return text.contains(RegExp(r'[\u0400-\u04FF]'));
-  }
-
-  bool _isArabic(String text) {
-    return text.contains(RegExp(r'[\u0600-\u06FF]'));
-  }
-
-  int _languageScore(List<String> profile, Map<String, dynamic> language) {
-    int score = 0;
-    const k = 10000;
-    for (var i = 0; i < profile.length; i++) {
-      final int? expectedPosition = (language[profile[i]]?['position']);
-      if (expectedPosition == null) {
-        score += k;
-      } else {
-        score += (expectedPosition - i).abs();
+    var best = fallback;
+    var bestDistance = double.infinity;
+    for (final language in candidates) {
+      final distance = _distance(profile, _ranks[language]!);
+      if (distance < bestDistance) {
+        best = language;
+        bestDistance = distance;
       }
     }
-
-    return score;
+    return best;
   }
 
-  List<String> _getLanguageProfile(String text) {
-    final biNgrams = _getNgrams(text, n: 2);
-    final triNgrams = _getNgrams(text, n: 3);
-
-    final ngrams = Map<String, int>.from(biNgrams)..addAll(triNgrams);
-
-    // Sort ngrams by frequency.
-    final sortedNgrams = ngrams.keys.toList()
-      ..sort((a, b) => ngrams[b]! - ngrams[a]!);
-
-    return sortedNgrams;
-  }
-
-  Map<String, int> _getNgrams(String text, {required int n}) {
-    String filteredText = text
-        .replaceAll(RegExp(r'(\.|\,)(\s+|$)'), " ")
-        .replaceAll(RegExp(r'\-'), " ")
-        .replaceAll(RegExp(r'\s+'), "_")
-        .replaceAll(
-            RegExp(
-                r"""[^a-zA-Z\'_àâäæáãåāèéêëęėēîïīįíìôōøõóòöœùûüūúÿçćčńñÀÂÄÆÁÃÅĀÈÉÊËĘĖĒÎÏĪĮÍÌÔŌØÕÓÒÖŒÙÛÜŪÚŸÇĆČŃÑ]"""),
-            "")
-        .replaceAll(RegExp(r'_+'), "_")
-        .replaceAll(RegExp(r'_$'), "")
-        .replaceAll(RegExp(r'^_'), "")
-        .toLowerCase();
-
-    filteredText = "${'_' * (n - 1)}$filteredText${'_' * (n - 1)}";
-
-    Map<String, int> tokens = {};
-    for (var i = 0; i < filteredText.length - (n + 1); i++) {
-      final token = filteredText.substring(i, i + n);
-      tokens[token] = (tokens[token] ?? 0) + 1;
+  // Compare relative distances across exports of different sizes. An unknown
+  // gram costs at most one rank list, just beyond the worst possible match.
+  static double _distance(List<String> profile, Map<String, int> model) {
+    final missing = math.max(model.length, profile.length);
+    var distance = 0;
+    for (var i = 0; i < profile.length; i++) {
+      final rank = model[profile[i]];
+      distance += rank == null ? missing : (rank - i).abs();
     }
+    return distance / missing;
+  }
 
-    return tokens;
+  static final _separator = RegExp(
+    r"[^a-z'àâäæáãåāèéêëęėēîïīįíìôōøõóòöœùûüūúÿçćčńñ]+",
+  );
+  static final _edges = RegExp(r'^_|_$');
+  static final _repeated = RegExp(r'(.)\1{3,}');
+
+  static List<String> _profile(String input) {
+    final normalized = input
+        .toLowerCase()
+        .replaceAll('’', "'")
+        .replaceAll(_separator, '_')
+        .replaceAll(_edges, '')
+        .replaceAllMapped(_repeated, (match) => match[1]! * 3);
+    if (normalized.isEmpty) return const [];
+
+    // Both n-gram sizes use one boundary on each side.
+    final padded = '_${normalized}_';
+    final counts = <String, int>{};
+    for (final n in [2, 3]) {
+      for (var i = 0; i + n <= padded.length; i++) {
+        final gram = padded.substring(i, i + n);
+        counts[gram] = (counts[gram] ?? 0) + 1;
+      }
+    }
+    // Preserve first-seen order when frequencies tie.
+    final order = counts.keys.toList();
+    mergeSort(order, compare: (a, b) => counts[b]!.compareTo(counts[a]!));
+    return order;
   }
 }
