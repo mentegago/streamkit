@@ -42,11 +42,8 @@ class VersionCheckService extends ChangeNotifier {
   UpdatePhase phase = UpdatePhase.idle;
   double progress = 0;
   bool dismissed = false;
-  bool manual = false;
   bool get busy => _client != null || phase == UpdatePhase.installing;
-  bool get scheduled =>
-      phase == UpdatePhase.ready &&
-      (release!.beta || config.get(Settings.installOnExit));
+  bool get scheduled => phase == UpdatePhase.ready;
   http.Client? _client;
   File? _file;
   Future<void>? _exit;
@@ -59,15 +56,12 @@ class VersionCheckService extends ChangeNotifier {
 
   Future<void> start() async {
     if (!Platform.isWindows || key.isEmpty) return;
-    if (config.get(Settings.checkUpdates) || await _failedInstall.exists()) {
-      await check(automatic: true);
-    }
+    await check();
   }
 
-  Future<void> check({bool automatic = false}) async {
+  Future<void> check() async {
     if (busy || _closing) return;
     dismissed = false;
-    manual = !automatic;
     if (phase == UpdatePhase.ready) {
       notifyListeners();
       return;
@@ -101,16 +95,7 @@ class VersionCheckService extends ChangeNotifier {
       if (pending && !retry) await _clearFailure();
       if (_closing) return;
       _client = null;
-      if (retry) {
-        _set(UpdatePhase.failed);
-      } else if (!next.beta &&
-          !next.current &&
-          installed &&
-          config.get(Settings.downloadUpdates)) {
-        await download();
-      } else {
-        _set(UpdatePhase.available);
-      }
+      _set(retry ? UpdatePhase.failed : UpdatePhase.available);
     } catch (error) {
       debugPrint('Update check failed: $error');
       if (!_closing) {
@@ -210,10 +195,6 @@ class VersionCheckService extends ChangeNotifier {
     await config.repository.flush();
     final file = _file;
     if (file == null) return;
-    if (!restart && !scheduled) {
-      await _discard(file);
-      return;
-    }
     _set(UpdatePhase.installing);
     try {
       await _failedInstall.writeAsString('${release!.build}', flush: true);

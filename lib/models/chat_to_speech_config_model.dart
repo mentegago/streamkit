@@ -92,16 +92,8 @@ abstract final class Settings {
       SettingKey<bool>('filters.isWordlistWhitelist', false);
   static const twitchWasRunning =
       SettingKey<bool>('session.twitchWasRunning', false);
-  static const checkUpdates = SettingKey<bool>('updates.check', true);
-  static const downloadUpdates = SettingKey<bool>('updates.download', true);
-  static const installOnExit = SettingKey<bool>('updates.installOnExit', true);
-  static const notifyUpdates = SettingKey<bool>('updates.notify', true);
 
   static final _all = <SettingKey<dynamic>>[
-    checkUpdates,
-    downloadUpdates,
-    installOnExit,
-    notifyUpdates,
     themeMode,
     ttsSource,
     volume,

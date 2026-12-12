@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -12,10 +13,13 @@ import 'package:streamkit_tts/app_version.dart';
 import 'package:streamkit_tts/models/config_model.dart';
 import 'package:streamkit_tts/screens/home/home.dart';
 import 'package:streamkit_tts/screens/home/widgets/main_control.dart';
+import 'package:streamkit_tts/screens/settings/config_group/update_config_group.dart';
 import 'package:streamkit_tts/services/settings_repository.dart';
 import 'package:streamkit_tts/services/sources/source_manager.dart';
 import 'package:streamkit_tts/services/updates/release.dart';
 import 'package:streamkit_tts/services/version_check_service.dart';
+import 'package:streamkit_tts/widgets/config_container.dart';
+import 'package:streamkit_tts/widgets/switch_settings.dart';
 
 void main() {
   late Directory dir;
@@ -117,6 +121,8 @@ void main() {
   for (final restart in [false, true]) {
     test('verified handoff only once, restart=$restart', () async {
       await service.check();
+      expect(downloads, 0);
+      await service.download();
       expect(service.phase, UpdatePhase.ready);
       expect(service.scheduled, isTrue);
       await service.onExit(restart: restart);
@@ -137,6 +143,7 @@ void main() {
     ]) {
       bytes = bad;
       await service.check();
+      await service.download();
       expect(service.phase, UpdatePhase.failed);
       expect(await dir.list().toList(), isEmpty);
     }
@@ -145,20 +152,22 @@ void main() {
     expect(service.phase, UpdatePhase.ready);
     expect(launches, isEmpty);
   });
-  test('opt out of automatic download and install', () async {
-    Settings.downloadUpdates.set(config, false);
-    Settings.installOnExit.set(config, false);
+  test('checking never downloads or installs without a download request',
+      () async {
+    if (Platform.isWindows) {
+      await service.start();
+      expect(service.phase, UpdatePhase.available);
+      expect(downloads, 0);
+    }
     await service.check();
+    expect(service.phase, UpdatePhase.available);
     expect(downloads, 0);
-    await service.download();
-    expect(service.phase, UpdatePhase.ready);
     await service.onExit();
     expect(launches, isEmpty);
   });
-  test('explicit restart works with install on exit disabled', () async {
-    Settings.installOnExit.set(config, false);
+  test('explicit restart takes precedence over concurrent exit', () async {
     await service.check();
-    expect(service.scheduled, isFalse);
+    await service.download();
     await Future.wait([service.onExit(restart: true), service.onExit()]);
     expect(launches, [true]);
   });
@@ -197,10 +206,45 @@ void main() {
       }
     });
     await service.check();
+    await service.download();
+    expect(downloads, 1);
     expect(service.phase, UpdatePhase.available);
     await service.onExit();
     expect(launches, isEmpty);
   });
+  testWidgets('update actions align with settings switches', (tester) async {
+    metadata['releaseNotesUrl'] = 'https://example.org/notes';
+    await tester.runAsync(() => service.check());
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: service,
+      child: MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 600,
+            child: Column(children: [
+              ConfigContainer(title: 'Preferences', children: [
+                SwitchSettings(
+                  title: 'Example',
+                  left: const Icon(Icons.settings),
+                  isChecked: true,
+                  onChanged: (_) {},
+                )
+              ]),
+              const UpdateConfigGroup(),
+            ]),
+          ),
+        ),
+      ),
+    ));
+    final left = tester.getTopLeft(find.text('Example')).dx;
+    for (final label in ['Check for updates', 'Release notes']) {
+      expect(tester.getTopLeft(find.text(label)).dx, left);
+    }
+    expect(find.textContaining('StreamKit 1.2 is available.'), findsOneWidget);
+    expect(find.byType(Divider), findsOneWidget);
+    expect(find.byType(Switch), findsOneWidget);
+  });
+
   Future<void> pumpHome(WidgetTester tester) =>
       tester.pumpWidget(MultiProvider(providers: [
         ChangeNotifierProvider.value(value: config),
@@ -210,10 +254,7 @@ void main() {
 
   testWidgets('download progress clears the label and cancel button',
       (tester) async {
-    await tester.runAsync(() async {
-      Settings.downloadUpdates.set(config, false);
-      await service.check();
-    });
+    await tester.runAsync(() => service.check());
     service
       ..phase = UpdatePhase.downloading
       ..progress = 0.65;
@@ -231,6 +272,18 @@ void main() {
     final center = tester.getCenter(find.byType(MainControl));
     await tester.runAsync(() => service.check());
     await tester.pump();
+    expect(find.text('Download'), findsOneWidget);
+    expect(downloads, 0);
+    await tester.runAsync(() async {
+      final ready = Completer<void>();
+      service.addListener(() {
+        if (service.phase == UpdatePhase.ready) ready.complete();
+      });
+      await tester.tap(find.text('Download'));
+      await ready.future.timeout(const Duration(seconds: 5));
+    });
+    await tester.pump();
+    expect(downloads, 1);
     expect(find.text('Restart now'), findsOneWidget);
     expect(find.text('Cancel'), findsNothing);
     expect(find.text('The update will install when you close StreamKit.'),

@@ -1,6 +1,6 @@
 # Windows updates
 
-StreamKit checks `streamkit-config/public/app.json` at launch. Twitch and YouTube share this feed. Users can change update preferences or check manually in Settings → Updates.
+StreamKit checks `streamkit-config/public/app.json` at launch. Twitch and YouTube share this feed. Users can also check manually in Settings → Updates. Both checks announce new versions on the home screen. StreamKit waits for the user to click Download, then installs the verified update when the app closes.
 
 ## One-time setup
 
