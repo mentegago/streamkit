@@ -309,6 +309,47 @@ void main() {
     expect(old.toJson(), isNot(contains('12345678901')));
   });
 
+  test('failed legacy migration starts fresh and keeps settings writable',
+      () async {
+    for (final (file, raw) in [
+      ('config.json', '{"channels":"alice","volume":12}'),
+      (
+        'config.json',
+        '{"channels":["alice"],"enabled":true,"filteredUsernames":[42]}'
+      ),
+      ('config_youtube.json', '{"filteredUsernames":[null]}'),
+      ('config.json', '{invalid'),
+    ]) {
+      final dir = await Directory.systemTemp.createTemp('streamkit_bad_legacy');
+      addTearDown(() => dir.delete(recursive: true));
+      final repo = SettingsRepository(dir, dir);
+      final original = repo.file(file);
+      await original.writeAsString(raw);
+      await repo.load();
+      expect(repo.readOnly, false);
+      expect(repo.current.toJson(), const AppSettings().toJson());
+      expect(await repo.primary.readAsString(), const AppSettings().toJson());
+      repo.update(Settings.volume.put(repo.current, 37));
+      await repo.flush();
+      final reopened = SettingsRepository(dir, dir);
+      await reopened.load();
+      expect(reopened.current.get(Settings.volume), 37);
+      expect(await original.readAsString(), raw);
+    }
+  });
+
+  test('invalid secondary YouTube file cannot block Twitch migration',
+      () async {
+    final dir = await Directory.systemTemp.createTemp('streamkit_secondary');
+    addTearDown(() => dir.delete(recursive: true));
+    final repo = SettingsRepository(dir, dir);
+    await repo.file('config.json').writeAsString('{"channels":["alice"]}');
+    await repo.file('config_youtube.json').writeAsString('{invalid');
+    await repo.load();
+    expect(repo.current.get(Settings.channel), 'alice');
+    expect(repo.current.get(Settings.youtubeConfigured), true);
+  });
+
   test('backup recovery and future schema protection', () async {
     final dir = await Directory.systemTemp.createTemp('streamkit_test');
     addTearDown(() => dir.delete(recursive: true));

@@ -59,20 +59,26 @@ class SettingsRepository {
         }
       }
       if (notice != null) return;
-      Future<Map<String, dynamic>?> old(String name) async {
-        final f = File(p.join(legacy.path, name));
-        if (!await f.exists()) return null;
-        try {
-          return jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-        } catch (_) {
-          notice = 'Could not read $name. Original preserved.';
-          return null;
+      try {
+        final twitch = File(p.join(legacy.path, 'config.json'));
+        final youtube = File(p.join(legacy.path, 'config_youtube.json'));
+        final hasTwitch = await twitch.exists();
+        final hasYoutube = await youtube.exists();
+        if (!hasTwitch && !hasYoutube) return;
+        // Only the preferred file supplies settings. The other just enables its card.
+        final data =
+            jsonDecode(await (hasTwitch ? twitch : youtube).readAsString())
+                as Map<String, dynamic>;
+        current = AppSettings.migrate(
+            hasTwitch ? data : null, hasTwitch ? null : data);
+        if (hasTwitch && hasYoutube) {
+          current = Settings.youtubeConfigured.put(current, true);
         }
+      } catch (_) {
+        // A broken legacy config must not disable saving in the new app.
+        current = const AppSettings();
       }
-
-      final t = await old('config.json'), y = await old('config_youtube.json');
-      current = AppSettings.migrate(t, y);
-      if (t != null || y != null) await flush();
+      await flush();
     } catch (_) {
       readOnly = true;
       notice =
