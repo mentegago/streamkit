@@ -52,7 +52,16 @@ jobs:
         run: flutter test
 
       - name: Build Windows release
+        env:
+          # The pinned audio plugins still use MSVC's experimental coroutines.
+          CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
         run: flutter build windows --release
+
+      - name: Ensure Inno Setup 6 is available
+        run: |
+          if (!(Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')) {
+            choco install innosetup -y --no-progress
+          }
 
       - name: Build installer
         shell: cmd
