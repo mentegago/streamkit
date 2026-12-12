@@ -9,6 +9,8 @@
 
 StreamKit reads Twitch and YouTube live chat aloud, individually or together. Both sources share a speech queue with automatic language detection.
 
+![StreamKit Chat Reader connected to both Twitch and YouTube chats](screenshots/twitch-and-youtube.png)
+
 StreamKit is designed for my streaming use cases ([https://twitch.tv/mentegagoreng](https://twitch.tv/mentegagoreng)), therefore some of the features will be tailored towards my needs, such as Beat Saber specific reading.
 
 Feel free to suggest feature or report bug at the [Issues](https://github.com/mentegago/streamkit/issues) page or if you're a developer too and want to improve StreamKit, [submit a pull request](https://github.com/mentegago/streamkit/pulls).
