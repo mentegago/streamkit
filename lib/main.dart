@@ -60,8 +60,7 @@ void main() async {
     await versionCheckService.onExit();
     return AppExitResponse.exit;
   });
-  final LanguageDetectionService languageDetectionService =
-      AppLanguageDetectionService();
+  final languageDetectionService = await AppLanguageDetectionService.load();
 
   unawaited(versionCheckService.start());
 

@@ -10,6 +10,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:streamkit_tts/models/config_model.dart';
+import 'package:streamkit_tts/models/enums/languages_enum.dart';
+import 'package:streamkit_tts/screens/settings/config_group/language_detection_config_group.dart';
+import 'package:streamkit_tts/services/language_detection_service.dart';
+import 'package:streamkit_tts/services/middlewares/forced_language_middleware.dart';
+import 'package:streamkit_tts/services/middlewares/language_middleware.dart';
 import 'package:streamkit_tts/models/enums/message_source.dart';
 import 'package:streamkit_tts/models/messages/chat_message.dart';
 import 'package:streamkit_tts/models/messages/message.dart';
@@ -95,6 +100,27 @@ void main() {
         ChangeNotifierProvider.value(value: config),
         ChangeNotifierProvider.value(value: manager)
       ], child: MaterialApp(home: Scaffold(body: child)));
+
+  testWidgets('language settings apply to both sources and respect overrides',
+      (tester) async {
+    final detector = await tester.runAsync(() => AppLanguageDetectionService.load());
+    final middleware = LanguageMiddleware(
+      config: config,
+      languageDetectionService: detector!,
+    );
+
+    Future<Language?> languageFor(MessageSource source, String text) async {
+      final message = await ForcedLanguageMiddleware().process(chat(source, text));
+      return (await middleware.process(message!))!.language;
+    }
+
+    await tester.pumpWidget(app(const LanguageDetectionConfigGroup()));
+    expect(await languageFor(tw, 'apa kabar'), Language.indonesian);
+    await tester.tap(find.text('Indonesian'));
+    await tester.pumpAndSettle();
+    expect(await languageFor(yt, 'apa kabar'), Language.english);
+    expect(await languageFor(tw, 'ID apa kabar'), Language.indonesian);
+  });
 
   testWidgets('a delayed YouTube poll cannot evict newer Twitch messages',
       (tester) async {
