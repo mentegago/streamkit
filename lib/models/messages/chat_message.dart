@@ -1,5 +1,4 @@
 import '../enums/message_source.dart';
-import 'package:flutter/foundation.dart';
 import 'package:streamkit_tts/models/enums/languages_enum.dart';
 import 'package:streamkit_tts/models/messages/message.dart';
 
@@ -22,7 +21,7 @@ class ChatMessage extends Message {
   final DateTime sentAt;
   final String rawMessage;
   final String? avatarUrl;
-  final ValueListenable<Map<String, String>>? betterTtv;
+  final String? roomId;
   final List<EmotePosition> emotePositions;
   final List<String> emoteList;
 
@@ -37,7 +36,7 @@ class ChatMessage extends Message {
     super.isSuggestedSpeechMessageFinalized = false,
     required this.rawMessage,
     this.avatarUrl,
-    this.betterTtv,
+    this.roomId,
     this.emotePositions = const [],
     this.emoteList = const [],
   });
@@ -66,7 +65,7 @@ class ChatMessage extends Message {
           this.isSuggestedSpeechMessageFinalized,
       rawMessage: rawMessage ?? this.rawMessage,
       avatarUrl: avatarUrl,
-      betterTtv: betterTtv,
+      roomId: roomId,
       emotePositions: emotePositions ?? this.emotePositions,
       emoteList: emoteList ?? this.emoteList,
     );

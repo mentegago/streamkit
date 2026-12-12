@@ -1,42 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:provider/provider.dart';
+import '../../models/chat_history.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import '../../models/enums/message_source.dart';
 import '../../models/messages/chat_message.dart';
 import '../../services/sources/source_manager.dart';
 import 'chat_text.dart';
 
-class ChatView extends StatefulWidget {
-  const ChatView({super.key, required this.history});
-  final ChatHistory history;
-
-  @override
-  State<ChatView> createState() => _ChatViewState();
-}
-
-class _ChatViewState extends State<ChatView> {
-  final _scroll = ScrollController();
-  MessageSource? _filter;
-  bool _away = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _scroll.addListener(() {
-      final away = _scroll.offset > 80;
-      if (_away != away) setState(() => _away = away);
-    });
-  }
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
+class ChatView extends HookWidget {
+  const ChatView({super.key});
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final history = widget.history;
+    final filter = useState<MessageSource?>(null);
+    final scroll = useScrollController();
     return Scaffold(
       body: Column(children: [
         DecoratedBox(
@@ -71,10 +50,10 @@ class _ChatViewState extends State<ChatView> {
                     padding: const EdgeInsets.only(right: 4),
                     child: TextButton(
                       style: TextButton.styleFrom(
-                        foregroundColor: _filter == source
+                        foregroundColor: filter.value == source
                             ? colors.onPrimaryContainer
                             : colors.onSurfaceVariant,
-                        backgroundColor: _filter == source
+                        backgroundColor: filter.value == source
                             ? colors.primaryContainer
                             : Colors.transparent,
                         padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -84,11 +63,11 @@ class _ChatViewState extends State<ChatView> {
                             borderRadius: BorderRadius.circular(10)),
                       ),
                       onPressed: () {
-                        if (_scroll.hasClients) _scroll.jumpTo(0);
-                        setState(() => _filter = source);
+                        if (scroll.hasClients) scroll.jumpTo(0);
+                        filter.value = source;
                       },
                       child: Semantics(
-                          selected: _filter == source,
+                          selected: filter.value == source,
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
                             child:
@@ -108,51 +87,59 @@ class _ChatViewState extends State<ChatView> {
             ]),
           ),
         ),
-        Expanded(
-            child: ListenableBuilder(
-          listenable: history,
-          builder: (context, _) {
-            final count = history.count(_filter);
-            if (count == 0) {
-              return Center(
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.forum_outlined, size: 36, color: colors.primary),
-                const SizedBox(height: 12),
-                Text(
-                    'Waiting for ${_filter?.label ?? "Twitch or YouTube"} chat…',
-                    style: TextStyle(color: colors.onSurfaceVariant)),
-              ]));
-            }
-            return Stack(children: [
-              SelectionArea(
-                  child: ListView.builder(
-                reverse: true,
-                controller: _scroll,
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                itemCount: count,
-                itemBuilder: (context, index) {
-                  final message = history.newestAt(_filter, index);
-                  return _ChatRow(key: ObjectKey(message), message: message);
-                },
-              )),
-              if (_away)
-                Positioned(
-                    bottom: 14,
-                    left: 0,
-                    right: 0,
-                    child: Center(
-                        child: FilledButton.icon(
-                      onPressed: () => _scroll.animateTo(0,
-                          duration: const Duration(milliseconds: 220),
-                          curve: Curves.easeOut),
-                      icon: const Icon(Icons.arrow_downward_rounded, size: 17),
-                      label: const Text('Jump to latest'),
-                    ))),
-            ]);
-          },
-        )),
+        Expanded(child: _ChatFeed(filter: filter.value, scroll: scroll)),
       ]),
     );
+  }
+}
+
+class _ChatFeed extends HookWidget {
+  const _ChatFeed({required this.filter, required this.scroll});
+  final MessageSource? filter;
+  final ScrollController scroll;
+
+  @override
+  Widget build(BuildContext context) {
+    final history = context.watch<ChatHistory>();
+    final colors = Theme.of(context).colorScheme;
+    final away = useListenableSelector(
+        scroll, () => scroll.hasClients && scroll.offset > 80);
+    final count = history.count(filter);
+    if (count == 0) {
+      return Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.forum_outlined, size: 36, color: colors.primary),
+        const SizedBox(height: 12),
+        Text('Waiting for ${filter?.label ?? "Twitch or YouTube"} chat…',
+            style: TextStyle(color: colors.onSurfaceVariant)),
+      ]));
+    }
+    return Stack(children: [
+      SelectionArea(
+          child: ListView.builder(
+        reverse: true,
+        controller: scroll,
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        itemCount: count,
+        itemBuilder: (context, index) {
+          final message = history.newestAt(filter, index);
+          return _ChatRow(key: ObjectKey(message), message: message);
+        },
+      )),
+      if (away)
+        Positioned(
+            bottom: 14,
+            left: 0,
+            right: 0,
+            child: Center(
+                child: FilledButton.icon(
+              onPressed: () => scroll.animateTo(0,
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOut),
+              icon: const Icon(Icons.arrow_downward_rounded, size: 17),
+              label: const Text('Jump to latest'),
+            ))),
+    ]);
   }
 }
 

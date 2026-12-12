@@ -100,6 +100,8 @@ void main() {
   });
   Widget app(Widget child) => MultiProvider(providers: [
         ChangeNotifierProvider.value(value: config),
+        ChangeNotifierProvider.value(value: manager.history),
+        ChangeNotifierProvider.value(value: manager.betterTtv),
         ChangeNotifierProvider.value(value: manager)
       ], child: MaterialApp(home: Scaffold(body: child)));
 
@@ -124,6 +126,22 @@ void main() {
     expect(await languageFor(tw, 'ID apa kabar'), Language.indonesian);
   });
 
+  test('emote updates respect room overrides and stop with the session', () {
+    manager.start(tw, 'channel');
+    final attempt = chats[tw]!;
+    attempt.connected();
+    attempt.onEmoteImages!('42', {'Hey': 'local'});
+    attempt.onEmoteImages!(null, {'Hey': 'global'});
+    expect(manager.betterTtv.imageFor('42', 'Hey'), 'local');
+    expect(manager.betterTtv.imageFor('99', 'Hey'), 'global');
+    manager.stop(tw);
+    expect(manager.betterTtv.imageFor('42', 'Hey'), 'local');
+    manager.start(tw, 'another');
+    attempt.onEmoteImages!('42', {'Hey': 'stale'});
+    expect(manager.betterTtv.imageFor('42', 'Hey'), isNull);
+    manager.stop(tw);
+  });
+
   testWidgets('session chat merges history and live messages before speech',
       (tester) async {
     manager.onMessage = (_) {};
@@ -132,7 +150,7 @@ void main() {
     chats[tw]!.message(chat(tw, '!command', sentAt: DateTime.utc(2026, 2)));
     manager.start(yt, '12345678901');
     chats[yt]!.connected();
-    await tester.pumpWidget(app(ChatView(history: manager.history)));
+    await tester.pumpWidget(app(const ChatView()));
     expect(find.text('!command'), findsOneWidget);
     chats[yt]!.message(chat(yt, 'earlier'));
     await tester.pump();

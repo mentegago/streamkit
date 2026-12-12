@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
+import 'package:provider/provider.dart';
+import 'package:streamkit_tts/models/better_ttv_catalog.dart';
+import 'package:streamkit_tts/models/chat_history.dart';
 import 'package:streamkit_tts/models/enums/message_source.dart';
 import 'package:streamkit_tts/models/messages/chat_message.dart';
 import 'package:streamkit_tts/screens/chat/chat_view.dart';
@@ -11,6 +14,13 @@ import 'package:streamkit_tts/services/sources/youtube_chat_source.dart';
 import 'package:streamkit_tts/services/twitch_metadata_repository.dart';
 
 void main() {
+  Widget app(ChatHistory history, BetterTtvCatalog catalog) => MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: history),
+          ChangeNotifierProvider.value(value: catalog),
+        ],
+        child: const MaterialApp(home: ChatView()),
+      );
   test('YouTube preserves adjacent emoji, custom images and raw shortcuts', () {
     final message = YouTubeChatSource.parseChatMessage({
       'id': 'video-chat',
@@ -72,7 +82,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(320, 480));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final history = ChatHistory();
-    final catalog = ValueNotifier<Map<String, String>>({});
+    final catalog = BetterTtvCatalog();
     const text = '  🌱 Kappa Hey HeyDay Hey';
     final positions = TwitchChatSource.parseEmotes(text, {
       '25': [
@@ -91,7 +101,7 @@ void main() {
         rawMessage: text,
         suggestedSpeechMessage: 'edited speech',
         emotePositions: positions,
-        betterTtv: catalog));
+        roomId: '42'));
     history.add(ChatMessage(
         id: 'y',
         source: MessageSource.youtube,
@@ -100,11 +110,14 @@ void main() {
         sentAt: DateTime.utc(2026),
         rawMessage: '!original',
         suggestedSpeechMessage: 'edited speech'));
-    await tester.pumpWidget(MaterialApp(home: ChatView(history: history)));
+    await tester.pumpWidget(app(history, catalog));
     expect(find.text('!original'), findsOneWidget);
     expect(find.text('edited speech'), findsNothing);
     expect(find.byTooltip('Kappa'), findsOneWidget);
-    catalog.value = {'Hey': 'https://cdn.betterttv.net/emote/1/2x'};
+    catalog.update('99', {'Hey': 'https://cdn.betterttv.net/emote/2/2x'});
+    await tester.pump();
+    expect(find.byTooltip('Hey'), findsNothing);
+    catalog.update('42', {'Hey': 'https://cdn.betterttv.net/emote/1/2x'});
     await tester.pump();
     expect(find.byTooltip('Hey'), findsNWidgets(2));
     await tester.tap(find.text('YouTube'));
@@ -130,7 +143,7 @@ void main() {
           rawMessage: raw,
           suggestedSpeechMessage: 'edited'));
     }
-    await tester.pumpWidget(MaterialApp(home: ChatView(history: history)));
+    await tester.pumpWidget(app(history, BetterTtvCatalog()));
     expect(find.text('Hello'), findsNWidgets(2));
     Size row(MessageSource source) =>
         tester.getSize(find.byKey(ObjectKey(history.newestAt(source, 0))));

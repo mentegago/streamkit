@@ -7,8 +7,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/src/foundation/_features.dart' as features;
 import 'package:flutter/src/widgets/_window.dart' as desktop;
-import 'package:provider/provider.dart';
-import '../../services/sources/source_manager.dart';
 import 'chat_view.dart';
 
 // The binding chooses the platform windowing owner during initialization.
@@ -74,7 +72,7 @@ class _ChatWindowButtonState extends State<ChatWindowButton>
               child: MaterialApp(
                 debugShowCheckedModeBanner: false,
                 theme: theme,
-                home: ChatView(history: context.read<SourceManager>().history),
+                home: const ChatView(),
               ),
             ),
       child: IconButton(

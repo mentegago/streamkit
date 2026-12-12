@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
 import '../twitch_metadata_repository.dart';
 import '../../models/enums/message_source.dart';
 import '../../models/messages/chat_message.dart' as streamkit;
@@ -8,8 +7,7 @@ import 'package:twitch_chat/twitch_chat.dart';
 
 class TwitchChatSource extends SourceService {
   List<String> _speechEmotes = const [];
-  final _images = ValueNotifier<Map<String, String>>(const {});
-  bool _requestedChannel = false;
+  String? _roomId;
   TwitchChat? _twitchChat;
   StreamSubscription? _messages;
   final TwitchMetadataRepository _repository;
@@ -57,15 +55,15 @@ class TwitchChatSource extends SourceService {
         onError: () => failed('Unable to reach Twitch.'));
     _twitchChat = twitchChat;
     _messages = twitchChat.chatStream.map((message) {
-      if (!_requestedChannel) {
+      if (_roomId == null) {
         final tags = message.rawData.split(' ').first;
         final roomId =
             RegExp(r'(?:@|;)room-id=(\d+)(?:;|$)').firstMatch(tags)?.group(1);
         if (roomId != null) {
-          _requestedChannel = true;
-          _repository.channelImages(roomId).then((channel) {
-            _images.value = {..._images.value, ...channel};
-          });
+          _roomId = roomId;
+          _repository
+              .channelImages(roomId)
+              .then((images) => onEmoteImages?.call(roomId, images));
         }
       }
       final rawMessage = message.message;
@@ -81,7 +79,7 @@ class TwitchChatSource extends SourceService {
         suggestedSpeechMessage: rawMessage.trim(),
         rawMessage: rawMessage,
         emotePositions: emotePositions,
-        betterTtv: _images,
+        roomId: _roomId,
         emoteList: _speechEmotes,
       );
     }).listen(message, onError: (_) => failed('Chat disconnected.'));
@@ -91,7 +89,7 @@ class TwitchChatSource extends SourceService {
         .channelEmotes(channel)
         .then((emotes) => _speechEmotes = [..._speechEmotes, ...emotes]);
     _repository.globalEmotes(onImages: (global) {
-      _images.value = {...global, ..._images.value};
+      onEmoteImages?.call(null, global);
     }).then((emotes) => _speechEmotes = [...emotes, ..._speechEmotes]);
   }
 

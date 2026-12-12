@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../models/better_ttv_catalog.dart';
 import '../../models/enums/message_source.dart';
 import '../../models/messages/chat_message.dart';
 
@@ -8,15 +10,6 @@ class ChatText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final catalog = message.betterTtv;
-    if (catalog == null) return _content(context, const {});
-    return ValueListenableBuilder(
-      valueListenable: catalog,
-      builder: (context, images, _) => _content(context, images),
-    );
-  }
-
-  Widget _content(BuildContext context, Map<String, String> images) {
     // Twitch can include the IRC line terminator in the message payload.
     final raw = message.source == MessageSource.twitch
         ? message.rawMessage.replaceFirst(RegExp(r'[\r\n]+$'), '')
@@ -49,9 +42,10 @@ class ChatText extends StatelessWidget {
     }
 
     final positions = [...message.emotePositions];
-    if (images.isNotEmpty) {
+    if (message.source == MessageSource.twitch) {
+      final catalog = context.watch<BetterTtvCatalog>();
       for (final match in RegExp(r'\S+').allMatches(raw)) {
-        final url = images[match[0]];
+        final url = catalog.imageFor(message.roomId, match[0]!);
         if (url != null &&
             !message.emotePositions.any((e) =>
                 e.startPosition < match.end && e.endPosition >= match.start)) {

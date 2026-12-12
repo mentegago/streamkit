@@ -106,6 +106,8 @@ void main() async {
       providers: [
         ChangeNotifierProvider.value(value: config),
         ChangeNotifierProvider.value(value: sources),
+        ChangeNotifierProvider.value(value: sources.history),
+        ChangeNotifierProvider.value(value: sources.betterTtv),
         ChangeNotifierProvider(create: (_) => versionCheckService),
         Provider(create: (_) => serverService),
       ],
