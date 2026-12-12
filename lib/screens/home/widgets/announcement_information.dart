@@ -186,7 +186,13 @@ class AnnouncementInformation extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(color: foreground)),
                     if (service.phase == UpdatePhase.downloading)
-                      LinearProgressIndicator(value: service.progress),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8, right: 8),
+                        child: LinearProgressIndicator(
+                          value: service.progress,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
                   ])),
               const SizedBox(width: 12),
               ...actions,

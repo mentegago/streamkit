@@ -201,13 +201,33 @@ void main() {
     await service.onExit();
     expect(launches, isEmpty);
   });
+  Future<void> pumpHome(WidgetTester tester) =>
+      tester.pumpWidget(MultiProvider(providers: [
+        ChangeNotifierProvider.value(value: config),
+        ChangeNotifierProvider.value(value: SourceManager(config)),
+        ChangeNotifierProvider.value(value: service),
+      ], child: const MaterialApp(home: Scaffold(body: HomeContent()))));
+
+  testWidgets('download progress clears the label and cancel button',
+      (tester) async {
+    await tester.runAsync(() async {
+      Settings.downloadUpdates.set(config, false);
+      await service.check();
+    });
+    service
+      ..phase = UpdatePhase.downloading
+      ..progress = 0.65;
+    await pumpHome(tester);
+    final label = tester.getRect(find.text('Downloading StreamKit 1.2 · 65%'));
+    final bar = tester.getRect(find.byType(LinearProgressIndicator));
+    final cancel = tester.getRect(find.widgetWithText(TextButton, 'Cancel'));
+    expect(bar.top - label.bottom, greaterThanOrEqualTo(8));
+    expect(cancel.left - bar.right, greaterThanOrEqualTo(20));
+  });
+
   testWidgets('ready floats without shifting the controls and has one action',
       (tester) async {
-    await tester.pumpWidget(MultiProvider(providers: [
-      ChangeNotifierProvider.value(value: config),
-      ChangeNotifierProvider.value(value: SourceManager(config)),
-      ChangeNotifierProvider.value(value: service),
-    ], child: const MaterialApp(home: Scaffold(body: HomeContent()))));
+    await pumpHome(tester);
     final center = tester.getCenter(find.byType(MainControl));
     await tester.runAsync(() => service.check());
     await tester.pump();
