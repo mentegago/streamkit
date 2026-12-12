@@ -14,11 +14,7 @@ class AnnouncementInformation extends StatelessWidget {
   Widget build(BuildContext context) {
     final service = context.watch<VersionCheckService>();
     final release = service.release;
-    final notify = context.watchSetting(Settings.notifyUpdates);
-    final install = context.watchSetting(Settings.installOnExit);
-    if (release == null ||
-        service.dismissed ||
-        (!notify && !service.manual && service.phase != UpdatePhase.failed)) {
+    if (release == null || service.dismissed) {
       return const SizedBox.shrink();
     }
 
@@ -143,9 +139,7 @@ class AnnouncementInformation extends StatelessWidget {
         title = 'StreamKit $version is ready';
         subtitle = beta
             ? 'The stable version will install when you close StreamKit.'
-            : install
-                ? 'The update will install when you close StreamKit.'
-                : 'Restart StreamKit to install the update.';
+            : 'The update will install when you close StreamKit.';
         if (beta) secondary('Cancel', service.cancel);
         primary('Restart now', restart);
       case UpdatePhase.failed:

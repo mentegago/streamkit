@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../app_version.dart';
-import '../../../models/config_model.dart';
 import '../../../services/version_check_service.dart';
 import '../../../widgets/config_container.dart';
 
@@ -13,11 +12,6 @@ class UpdateConfigGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final service = context.watch<VersionCheckService>();
     if (service.key.isEmpty) return const SizedBox.shrink();
-    final config = context.watch<Config>();
-    Widget toggle(String label, SettingKey<bool> setting) => SwitchListTile(
-        title: Text(label),
-        value: config.get(setting),
-        onChanged: (value) => setting.set(config, value));
     return ConfigContainer(title: 'Updates', children: [
       ListTile(
           title: const Text('StreamKit $appDisplayVersion'),
@@ -36,7 +30,7 @@ class UpdateConfigGroup extends StatelessWidget {
                     ? 'You’re using the StreamKit beta.'
                     : 'StreamKit ${service.release!.version} is available.',
             UpdatePhase.installing => 'Preparing to install…',
-            UpdatePhase.idle => 'Automatic checks are off.',
+            UpdatePhase.idle => 'Waiting to check for updates.',
           }),
           trailing: TextButton(
               onPressed: service.busy
@@ -51,10 +45,6 @@ class UpdateConfigGroup extends StatelessWidget {
                       }
                     },
               child: const Text('Check for updates'))),
-      toggle('Check for updates automatically', Settings.checkUpdates),
-      toggle('Download updates automatically', Settings.downloadUpdates),
-      toggle('Install updates when I close StreamKit', Settings.installOnExit),
-      toggle('Notify me about new versions', Settings.notifyUpdates),
       if (service.release?.notes case final notes?)
         ListTile(
             title: const Text('Release notes'),
