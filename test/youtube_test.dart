@@ -23,6 +23,7 @@ Response page(String id) => Response(
                 'item': {
                   'liveChatTextMessageRenderer': {
                     'id': id,
+                    'timestampUsec': '1700000000123456',
                     'authorName': {'simpleText': '@someone'},
                     'authorExternalChannelId': 'aBc',
                     'message': {
@@ -86,6 +87,8 @@ void main() {
     expect(received, isEmpty);
     await tester.pump(const Duration(milliseconds: 500));
     expect(received.single.copyWith().source, MessageSource.youtube);
+    expect(received.single.copyWith().sentAt,
+        DateTime.fromMicrosecondsSinceEpoch(1700000000123456, isUtc: true));
     expect(received.single.userId, 'aBc');
     expect(received.single.id, 'live');
     source.close();

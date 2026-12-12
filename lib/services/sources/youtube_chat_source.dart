@@ -205,8 +205,12 @@ class YouTubeChatSource extends SourceService {
         }
       }
 
+      final micros = int.tryParse('${renderer['timestampUsec']}');
       return streamkit.ChatMessage(
         source: MessageSource.youtube,
+        sentAt: micros != null && micros > 0 && micros <= 8640000000000000000
+            ? DateTime.fromMicrosecondsSinceEpoch(micros, isUtc: true)
+            : DateTime.now().toUtc(),
         id: renderer['id'],
         username: authorName,
         userId: authorExternalChannelId,

@@ -57,13 +57,15 @@ class Speech implements OutputService {
       work[m.id]!.complete(PreparedMessage(message: m));
 }
 
-ChatMessage chat(MessageSource source, String id) => ChatMessage(
-    source: source,
-    id: id,
-    username: 'test',
-    userId: id,
-    rawMessage: id,
-    suggestedSpeechMessage: id);
+ChatMessage chat(MessageSource source, String id, {DateTime? sentAt}) =>
+    ChatMessage(
+        source: source,
+        sentAt: sentAt ?? DateTime.utc(2026),
+        id: id,
+        username: 'test',
+        userId: id,
+        rawMessage: id,
+        suggestedSpeechMessage: id);
 void main() {
   late Config config;
   late SourceManager manager;
@@ -85,6 +87,44 @@ void main() {
         ChangeNotifierProvider.value(value: config),
         ChangeNotifierProvider.value(value: manager)
       ], child: MaterialApp(home: Scaffold(body: child)));
+
+  testWidgets('a delayed YouTube poll cannot evict newer Twitch messages',
+      (tester) async {
+    final now = DateTime.utc(2026, 12, 13, 12);
+    final recent = List.generate(
+        10,
+        (i) =>
+            chat(tw, 't$i', sentAt: now.subtract(const Duration(seconds: 5))));
+    for (final message in recent) {
+      manager.onMessage(message);
+    }
+    for (var i = 0; i < 20; i++) {
+      manager.onMessage(
+          chat(yt, 'old$i', sentAt: now.subtract(const Duration(minutes: 30))));
+    }
+    expect(speech.work.keys, recent.map((m) => m.id));
+    for (final message in recent.reversed) {
+      speech.finish(message);
+    }
+    await tester.pump();
+    expect(speech.played, recent.map((m) => m.id));
+  });
+
+  testWidgets('mixed sources retain the ten newest and play by send time',
+      (tester) async {
+    final messages = List.generate(
+        11,
+        (i) => chat(i.isEven ? tw : yt, '$i',
+            sentAt: DateTime.utc(2026, 1, 1, 0, 0, i)));
+    for (final i in [0, 2, 4, 6, 8, 10, 1, 3, 5, 7, 9]) {
+      manager.onMessage(messages[i]);
+    }
+    for (final m in messages.reversed) {
+      speech.finish(m);
+    }
+    await tester.pump();
+    expect(speech.played, messages.skip(1).map((m) => m.id));
+  });
 
   test('legacy merge retains both filters, session is excluded from export',
       () async {

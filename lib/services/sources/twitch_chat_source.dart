@@ -44,6 +44,8 @@ class TwitchChatSource extends SourceService {
 
       return streamkit.ChatMessage(
         source: MessageSource.twitch,
+        sentAt:
+            DateTime.fromMillisecondsSinceEpoch(message.timestamp, isUtc: true),
         id: DateTime.now().millisecondsSinceEpoch.toString(),
         username: message.username,
         userId: message.authorId,

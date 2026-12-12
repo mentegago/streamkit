@@ -9,8 +9,9 @@ import '../sources/source_manager.dart';
 
 class _Slot {
   final MessageSource source;
+  final DateTime sentAt;
   PreparedMessage? audio;
-  _Slot(this.source);
+  _Slot(this.source, this.sentAt);
 }
 
 class AppComposerService {
@@ -18,6 +19,7 @@ class AppComposerService {
   final List<Middleware> middlewares;
   final OutputService outputService;
   final List<_Slot> _pending = [];
+  static const _capacity = 10;
   bool _playing = false;
   static const timeout = Duration(seconds: 10);
 
@@ -42,10 +44,16 @@ class AppComposerService {
   }
 
   void _enqueue(ChatMessage incoming) async {
-    // Reserve the position before starting asynchronous filters or synthesis.
-    final slot = _Slot(incoming.source);
-    _pending.add(slot);
-    if (_pending.length > 10) {
+    // A delayed poll must not displace newer messages already waiting.
+    final slot = _Slot(incoming.source, incoming.sentAt);
+    if (_pending.length == _capacity &&
+        slot.sentAt.isBefore(_pending.first.sentAt)) {
+      return;
+    }
+    // Insert after equal timestamps to preserve arrival order for ties.
+    final later = _pending.indexWhere((s) => s.sentAt.isAfter(slot.sentAt));
+    _pending.insert(later == -1 ? _pending.length : later, slot);
+    if (_pending.length > _capacity) {
       _discard(_pending.first);
       _play();
     }
