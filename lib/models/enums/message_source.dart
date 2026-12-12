@@ -1,1 +1,1 @@
-enum MessageSource { twitch, trakteer }
+enum MessageSource { twitch, youtube, trakteer }

@@ -20,7 +20,7 @@ class MessageCleanupMiddleware implements Middleware {
         )
         .trim();
 
-    if (!_config.chatToSpeechConfiguration.disableAKeongFilter) {
+    if (!_config.get(Settings.disableAKeongFilter)) {
       if (message.language == Language.indonesian) {
         suggestedSpeechMessage =
             _replaceAtSymbol(suggestedSpeechMessage, withText: 'et');

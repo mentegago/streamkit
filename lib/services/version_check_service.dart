@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:streamkit_tts/app_version.dart';
-import 'package:streamkit_tts/flavor_config.dart';
 
 enum VersionState {
   loading,
@@ -33,9 +32,7 @@ class VersionStatus {
 }
 
 class VersionCheckService extends ChangeNotifier {
-  final _apiUrl = FlavorConfig.isYouTube
-      ? "https://mentegago.github.io/streamkit-config/app-yt.json"
-      : "https://mentegago.github.io/streamkit-config/app-ttv.json";
+  final _apiUrl = "https://mentegago.github.io/streamkit-config/app-ttv.json";
 
   late VersionStatus _status;
   String? _currentVersion;

@@ -21,7 +21,7 @@ class LanguageMiddleware implements Middleware {
 
     final language = _languageDetectionService.getLanguage(
       message.suggestedSpeechMessage,
-      whitelistedLanguages: _config.chatToSpeechConfiguration.languages,
+      whitelistedLanguages: _config.get(Settings.languages),
     );
 
     return message.copyWith(language: language);

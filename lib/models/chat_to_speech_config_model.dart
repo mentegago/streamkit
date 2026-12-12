@@ -1,191 +1,213 @@
 import 'dart:convert';
+import 'enums/app_theme_mode.dart';
+import 'enums/languages_enum.dart';
+import 'enums/message_source.dart';
+import 'enums/tts_source.dart';
+import 'replace_string_rule.dart';
+import 'word_filter_rule.dart';
 
-import 'package:streamkit_tts/flavor_config.dart';
-import 'package:streamkit_tts/models/enums/languages_enum.dart';
-import 'package:streamkit_tts/models/enums/app_theme_mode.dart';
-import 'package:streamkit_tts/models/enums/tts_source.dart';
-import 'package:streamkit_tts/models/replace_string_rule.dart';
-import 'package:streamkit_tts/models/word_filter_rule.dart';
+/// Keys own the JSON path, default and codec. Writes are typed on the key.
+class SettingKey<T> {
+  final String path;
+  final T fallback;
+  final T Function(dynamic)? decode;
+  final Object Function(T)? encode;
+  const SettingKey(this.path, this.fallback, {this.decode, this.encode});
+  T parse(dynamic raw) => decode == null ? raw as T : decode!(raw);
+  Object? serialize(Object? value) =>
+      encode == null ? value : encode!(value as T);
+  AppSettings put(AppSettings settings, T value) =>
+      AppSettings._({...settings._values, this: parse(serialize(value))});
+}
 
-class ChatToSpeechConfiguration {
-  final Set<String> channels;
-  final String youtubeVideoId;
-  final bool readUsername;
-  final bool ignoreExclamationMark;
-  final bool ignoreEmotes;
-  final bool ignoreBttvEmotes;
-  final Set<Language> languages;
-  final bool enabled;
-  final double volume;
-  final bool readBsr;
-  final bool readBsrSafely;
-  final TtsSource ttsSource;
-  final Set<String> filteredUserIds;
-  final bool isWhitelistingFilter;
-  final bool ignoreEmptyMessage;
-  final bool ignoreUrls;
-  final bool ignoreVtuberGroupName;
-  final bool disableAKeongFilter;
-  final AppThemeMode themeMode;
-  final List<ReplaceStringRule> replaceStringRules;
-  final List<WordFilterRule> wordFilterRules;
-  final bool isWordlistWhitelist;
+abstract final class Settings {
+  static const themeMode = SettingKey<AppThemeMode>(
+      'appearance.themeMode', AppThemeMode.dark,
+      decode: _theme, encode: _name);
+  static AppThemeMode _theme(dynamic v) => AppThemeMode.values.byName(v);
+  static String _name(Enum v) => v.name;
+  static final ttsSource = SettingKey<TtsSource>(
+      'speech.ttsSource', TtsSource.google,
+      decode: (v) => TtsSource.values.byName(v), encode: _name);
+  static final volume = SettingKey<double>('speech.volume', 100,
+      decode: (v) => (v as num).clamp(0, 100).toDouble());
+  static final languages = SettingKey<Set<Language>>('speech.languages',
+      const {Language.english, Language.indonesian, Language.japanese},
+      decode: (v) => Set<Language>.unmodifiable((v as List)
+          .cast<String>()
+          .map(LanguageParser.fromGoogle)
+          .whereType<Language>()),
+      encode: (v) => v.map((l) => l.google).toList());
+  static final wordFilterRules = SettingKey<List<WordFilterRule>>(
+      'filters.wordFilterRules', const [],
+      decode: (v) => List<WordFilterRule>.unmodifiable(
+          (v as List).map((r) => WordFilterRule.fromMap(r))),
+      encode: (v) => v.map((r) => r.toMap()).toList());
+  static final replaceStringRules = SettingKey<List<ReplaceStringRule>>(
+      'filters.replaceStringRules', const [],
+      decode: (v) => List<ReplaceStringRule>.unmodifiable(
+          (v as List).map((r) => ReplaceStringRule.fromMap(r))),
+      encode: (v) => v.map((r) => r.toMap()).toList());
+  static const channel = SettingKey<String>('sources.twitch.channel', '');
+  static const youtubeChannel =
+      SettingKey<String>('sources.youtube.channel', '');
+  static const youtubeWasRunning =
+      SettingKey<bool>('session.youtubeWasRunning', false);
+  static SettingKey<Set<String>> _users(String path) =>
+      SettingKey<Set<String>>(path, const {},
+          decode: (v) => Set<String>.unmodifiable((v as List).cast<String>()),
+          encode: (v) => v.toList());
+  static final twitchUsers = _users('sources.twitch.users');
+  static final youtubeUsers = _users('sources.youtube.users');
+  static final legacyIds = _users('sources.youtube.legacyIds');
+  static SettingKey<Set<String>> users(MessageSource s) =>
+      s == MessageSource.youtube ? youtubeUsers : twitchUsers;
+  static SettingKey<bool> whitelist(MessageSource s) =>
+      s == MessageSource.youtube ? youtubeWhitelist : twitchWhitelist;
+  static SettingKey<bool> configured(MessageSource s) =>
+      s == MessageSource.youtube ? youtubeConfigured : twitchConfigured;
+  static const readUsername = SettingKey<bool>('speech.readUsername', true);
+  static const ignoreExclamationMark =
+      SettingKey<bool>('cleanup.ignoreExclamationMark', true);
+  static const ignoreEmotes = SettingKey<bool>('cleanup.ignoreEmotes', true);
+  static const ignoreUrls = SettingKey<bool>('cleanup.ignoreUrls', true);
+  static const ignoreEmptyMessage =
+      SettingKey<bool>('cleanup.ignoreEmptyMessage', true);
+  static const disableAKeongFilter =
+      SettingKey<bool>('cleanup.disableAKeongFilter', false);
+  static const readBsr = SettingKey<bool>('integrations.readBsr', false);
+  static const readBsrSafely =
+      SettingKey<bool>('integrations.readBsrSafely', false);
+  static const ignoreBttvEmotes =
+      SettingKey<bool>('sources.twitch.ignoreBttvEmotes', true);
+  static const twitchConfigured =
+      SettingKey<bool>('sources.twitch.configured', false);
+  static const youtubeConfigured =
+      SettingKey<bool>('sources.youtube.configured', false);
+  static const twitchWhitelist =
+      SettingKey<bool>('sources.twitch.whitelist', false);
+  static const youtubeWhitelist =
+      SettingKey<bool>('sources.youtube.whitelist', false);
+  static const isWordlistWhitelist =
+      SettingKey<bool>('filters.isWordlistWhitelist', false);
+  static const twitchWasRunning =
+      SettingKey<bool>('session.twitchWasRunning', false);
+  static final _all = <SettingKey<dynamic>>[
+    themeMode,
+    ttsSource,
+    volume,
+    languages,
+    wordFilterRules,
+    replaceStringRules,
+    channel,
+    youtubeChannel,
+    youtubeWasRunning,
+    twitchUsers,
+    youtubeUsers,
+    legacyIds,
+    readUsername,
+    ignoreExclamationMark,
+    ignoreEmotes,
+    ignoreUrls,
+    ignoreEmptyMessage,
+    disableAKeongFilter,
+    readBsr,
+    readBsrSafely,
+    ignoreBttvEmotes,
+    twitchConfigured,
+    youtubeConfigured,
+    twitchWhitelist,
+    youtubeWhitelist,
+    isWordlistWhitelist,
+    twitchWasRunning
+  ];
+}
 
-  ChatToSpeechConfiguration({
-    required this.channels,
-    required this.youtubeVideoId,
-    required this.readUsername,
-    required this.ignoreExclamationMark,
-    required this.ignoreEmotes,
-    required this.ignoreBttvEmotes,
-    required this.languages,
-    required this.enabled,
-    required this.volume,
-    required this.readBsr,
-    required this.readBsrSafely,
-    required this.ttsSource,
-    required this.filteredUserIds,
-    required this.isWhitelistingFilter,
-    required this.ignoreEmptyMessage,
-    required this.ignoreUrls,
-    required this.ignoreVtuberGroupName,
-    required this.disableAKeongFilter,
-    required this.themeMode,
-    required this.replaceStringRules,
-    required this.wordFilterRules,
-    required this.isWordlistWhitelist,
-  });
-
-  ChatToSpeechConfiguration copyWith({
-    Set<String>? channels,
-    String? youtubeVideoId,
-    bool? readUsername,
-    bool? readUsernameOnEmptyMessage,
-    bool? ignoreExclamationMark,
-    bool? ignoreEmotes,
-    bool? ignoreBttvEmotes,
-    Set<Language>? languages,
-    bool? enabled,
-    double? volume,
-    bool? readBsr,
-    bool? readBsrSafely,
-    TtsSource? ttsSource,
-    Set<String>? filteredUserIds,
-    bool? isWhitelistingFilter,
-    bool? ignoreEmptyMessage,
-    bool? ignoreUrls,
-    bool? ignoreVtuberGroupName,
-    bool? disableAKeongFilter,
-    AppThemeMode? themeMode,
-    List<ReplaceStringRule>? replaceStringRules,
-    List<WordFilterRule>? wordFilterRules,
-    bool? isWordlistWhitelist,
-  }) {
-    return ChatToSpeechConfiguration(
-      channels: channels ?? this.channels,
-      youtubeVideoId: youtubeVideoId ?? this.youtubeVideoId,
-      readUsername: readUsername ?? this.readUsername,
-      ignoreExclamationMark:
-          ignoreExclamationMark ?? this.ignoreExclamationMark,
-      ignoreEmotes: ignoreEmotes ?? this.ignoreEmotes,
-      ignoreBttvEmotes: ignoreBttvEmotes ?? this.ignoreBttvEmotes,
-      languages: languages ?? this.languages,
-      enabled: enabled ?? this.enabled,
-      volume: volume ?? this.volume,
-      readBsr: readBsr ?? this.readBsr,
-      readBsrSafely: readBsrSafely ?? this.readBsrSafely,
-      ttsSource: ttsSource ?? this.ttsSource,
-      filteredUserIds: filteredUserIds ?? this.filteredUserIds,
-      isWhitelistingFilter: isWhitelistingFilter ?? this.isWhitelistingFilter,
-      ignoreEmptyMessage: ignoreEmptyMessage ?? this.ignoreEmptyMessage,
-      ignoreUrls: ignoreUrls ?? this.ignoreUrls,
-      ignoreVtuberGroupName:
-          ignoreVtuberGroupName ?? this.ignoreVtuberGroupName,
-      disableAKeongFilter: disableAKeongFilter ?? this.disableAKeongFilter,
-      themeMode: themeMode ?? this.themeMode,
-      replaceStringRules: replaceStringRules ?? this.replaceStringRules,
-      wordFilterRules: wordFilterRules ?? this.wordFilterRules,
-      isWordlistWhitelist: isWordlistWhitelist ?? this.isWordlistWhitelist,
-    );
+class AppSettings {
+  final Map<SettingKey<dynamic>, Object?> _values;
+  const AppSettings._(this._values);
+  const AppSettings() : _values = const {};
+  T get<T>(SettingKey<T> key) => (_values[key] ?? key.fallback) as T;
+  String toJson({bool export = false}) {
+    final root = <String, dynamic>{'schemaVersion': 2};
+    for (final k in Settings._all) {
+      if (export && k.path.startsWith('session.')) continue;
+      final parts = k.path.split('.');
+      Map<String, dynamic> target = root;
+      for (final part in parts.take(parts.length - 1)) {
+        target = target.putIfAbsent(part, () => <String, dynamic>{});
+      }
+      target[parts.last] = k.serialize(get(k));
+    }
+    return const JsonEncoder.withIndent('  ').convert(root);
   }
 
-  Map<String, dynamic> toMap() {
-    final result = <String, dynamic>{};
-
-    result.addAll({'channels': channels.toList()});
-    result.addAll({'youtubeVideoId': youtubeVideoId});
-    result.addAll({'readUsername': readUsername});
-    result.addAll({'ignoreExclamationMark': ignoreExclamationMark});
-    result.addAll({'ignoreEmotes': ignoreEmotes});
-    result.addAll({'ignoreBttvEmotes': ignoreBttvEmotes});
-    result.addAll({'languages': languages.map((x) => x.google).toList()});
-    result.addAll({'enabled': enabled});
-    result.addAll({'volume': volume});
-    result.addAll({'readBsr': readBsr});
-    result.addAll({'readBsrSafely': readBsrSafely});
-    result.addAll({'ttsSource': ttsSource.string});
-    result.addAll({'filteredUsernames': filteredUserIds.toList()});
-    result.addAll({'isWhitelistingFilter': isWhitelistingFilter});
-    result.addAll({'ignoreEmptyMessage': ignoreEmptyMessage});
-    result.addAll({'ignoreUrls': ignoreUrls});
-    result.addAll({'ignoreVtuberGroupName': ignoreVtuberGroupName});
-    result.addAll({'disableAKeongFilter': disableAKeongFilter});
-    result.addAll({'themeMode': themeMode.name});
-    result.addAll({'replaceStringRules': replaceStringRules.map((r) => r.toMap()).toList()});
-    result.addAll({'wordFilterRules': wordFilterRules.map((r) => r.toMap()).toList()});
-    result.addAll({'isWordlistWhitelist': isWordlistWhitelist});
-    return result;
+  factory AppSettings.fromJson(String raw,
+      {bool importing = false, void Function(String)? invalid}) {
+    final data = jsonDecode(raw) as Map<String, dynamic>;
+    if (data['schemaVersion'] != 2) {
+      throw const FormatException('Unsupported settings version');
+    }
+    final values = <SettingKey<dynamic>, Object?>{};
+    for (final k in Settings._all) {
+      if (importing && k.path.startsWith('session.')) continue;
+      dynamic value = data;
+      for (final part in k.path.split('.')) {
+        if (value == null) break;
+        value = value[part];
+      }
+      if (value == null) continue;
+      try {
+        values[k] = k.parse(value);
+      } catch (_) {
+        if (invalid == null) rethrow;
+        invalid(k.path);
+      }
+    }
+    if (values.isEmpty) throw const FormatException('No settings found');
+    return AppSettings._(values);
   }
 
-  factory ChatToSpeechConfiguration.fromMap(Map<String, dynamic> map) {
-    return ChatToSpeechConfiguration(
-      channels: Set<String>.from(map['channels'] ?? []),
-      youtubeVideoId: map["youtubeVideoId"] ?? "",
-      readUsername: map['readUsername'] ?? true,
-      ignoreExclamationMark: map['ignoreExclamationMark'] ?? true,
-      ignoreEmotes: map['ignoreEmotes'] ?? true,
-      ignoreBttvEmotes: map['ignoreBttvEmotes'] ?? true,
-      languages: Set<Language>.from(
-          map['languages']?.map((x) => LanguageParser.fromGoogle(x)) ??
-              [Language.english, Language.indonesian, Language.japanese]),
-      enabled: FlavorConfig.isYouTube
-          ? false // For YouTube, always start disabled — video ID may be stale.
-          : (map['enabled'] ?? false),
-      volume: map['volume']?.toDouble() ?? 100.0,
-      readBsr: map['readBsr'] ?? false,
-      readBsrSafely: map['readBsrSafely'] ?? false,
-      ttsSource: TtsSourceParser.fromString(map['ttsSource'] ?? '') ??
-          TtsSource.google,
-      filteredUserIds: Set<String>.from(map['filteredUsernames'] ?? []),
-      isWhitelistingFilter: map['isWhitelistingFilter'] ?? false,
-      ignoreEmptyMessage: map['ignoreEmptyMessage'] ?? true,
-      ignoreUrls: map['ignoreUrls'] ?? true,
-      ignoreVtuberGroupName: map['ignoreVtuberGroupName'] ?? true,
-      disableAKeongFilter: map['disableAKeongFilter'] ?? false,
-      themeMode: AppThemeMode.values.byName(map['themeMode'] ?? 'dark'),
-      replaceStringRules: (map['replaceStringRules'] as List<dynamic>?)
-              ?.map((e) => ReplaceStringRule.fromMap(e as Map<String, dynamic>))
-              .toList() ??
-          [],
-      wordFilterRules: (map['wordFilterRules'] as List<dynamic>?)
-              ?.map((e) => WordFilterRule.fromMap(e as Map<String, dynamic>))
-              .toList() ??
-          [],
-      isWordlistWhitelist: map['isWordlistWhitelist'] as bool? ?? false,
-    );
-  }
-
-  factory ChatToSpeechConfiguration.defaultConfig() =>
-      ChatToSpeechConfiguration.fromMap({});
-
-  String toJson() => _prettyJson(toMap());
-
-  factory ChatToSpeechConfiguration.fromJson(String source) =>
-      ChatToSpeechConfiguration.fromMap(json.decode(source));
-
-  String _prettyJson(dynamic json) {
-    var spaces = ' ' * 4;
-    var encoder = JsonEncoder.withIndent(spaces);
-    return encoder.convert(json);
+  factory AppSettings.migrate(
+      Map<String, dynamic>? twitch, Map<String, dynamic>? youtube) {
+    final shared = twitch ?? youtube ?? {};
+    final values = <SettingKey<dynamic>, Object?>{};
+    for (final k in Settings._all) {
+      if (k.path.startsWith('sources.') || k.path.startsWith('session.')) {
+        continue;
+      }
+      final name = k.path.split('.').last;
+      final raw = shared[name];
+      if (raw != null) {
+        try {
+          values[k] = k.parse(raw);
+        } catch (_) {
+          // Legacy files remain intact. Import other preferences independently.
+          continue;
+        }
+      }
+    }
+    final channel =
+        (twitch?['channels'] as List?)?.firstOrNull as String? ?? '';
+    values[Settings.channel] = channel;
+    values[Settings.twitchConfigured] = channel.isNotEmpty;
+    values[Settings.twitchWasRunning] =
+        channel.isNotEmpty && twitch?['enabled'] == true;
+    values[Settings.ignoreBttvEmotes] = twitch?['ignoreBttvEmotes'] != false;
+    values[Settings.youtubeConfigured] = youtube != null;
+    values[Settings.twitchWhitelist] = twitch?['isWhitelistingFilter'] == true;
+    values[Settings.twitchUsers] = Set<String>.unmodifiable(Settings.twitchUsers
+        .parse(twitch?['filteredUsernames'] ?? [])
+        .map((u) => u.toLowerCase()));
+    if (twitch == null && youtube != null) {
+      values[Settings.youtubeWhitelist] =
+          youtube['isWhitelistingFilter'] == true;
+      final ids =
+          Settings.youtubeUsers.parse(youtube['filteredUsernames'] ?? []);
+      values[Settings.youtubeUsers] = ids;
+      values[Settings.legacyIds] =
+          Set<String>.unmodifiable(ids.where((u) => u == u.toLowerCase()));
+    }
+    return AppSettings._(values);
   }
 }

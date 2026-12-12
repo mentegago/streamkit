@@ -1,124 +1,210 @@
+import '../../models/stream_metadata.dart';
 import 'dart:async';
 import 'dart:convert';
-
 import 'package:http/http.dart' as http;
-import 'package:rxdart/rxdart.dart';
-import 'package:streamkit_tts/models/config_model.dart';
-import 'package:streamkit_tts/models/messages/chat_message.dart' as streamkit;
-import 'package:streamkit_tts/models/messages/message.dart';
-import 'package:streamkit_tts/services/sources/source_service.dart';
-import 'package:streamkit_tts/utils/youtube_util.dart';
+import '../../models/messages/chat_message.dart' as streamkit;
+import '../../models/enums/message_source.dart';
+import '../../utils/youtube_util.dart';
+import 'source_service.dart';
 
-class YouTubeChatSource implements SourceService {
-  final _messageSubject = PublishSubject<Message>();
-  final _statusSubject = PublishSubject<SourceStatus>();
-  final Config _config;
-
-  String? _continuation;
-  String? _apiKey;
-  Map<String, dynamic>? _context;
-  bool _isConnected = false;
-  bool _isFirstFetch = true;
-
-  YouTubeChatSource({required Config config}) : _config = config {
-    _config.addListener(_onConfigChange);
-    _onConfigChange();
-  }
-
-  List<streamkit.EmotePosition> _generateEmotePositions(
-      String rawMessage, Set<String> emoteSet) {
-    List<streamkit.EmotePosition> positions = [];
-
-    for (String emote in emoteSet) {
-      int startIndex = 0;
-      while (true) {
-        int index = rawMessage.indexOf(emote, startIndex);
-        if (index == -1) break;
-
-        positions.add(streamkit.EmotePosition(
-          startPosition: index,
-          endPosition: index + emote.length - 1,
-        ));
-
-        startIndex = index + emote.length;
-      }
-    }
-
-    // Sort by start position to ensure consistent ordering
-    positions.sort((a, b) => a.startPosition.compareTo(b.startPosition));
-
-    return positions;
-  }
-
+class YouTubeChatSource extends SourceService {
+  final http.Client client;
+  YouTubeChatSource({http.Client? client}) : client = client ?? http.Client();
+  bool _closed = false;
+  Timer? _timer;
+  late String _apiKey;
+  late Map<String, dynamic> _context;
+  static const timeout = Duration(seconds: 15);
+  static const headers = {'User-Agent': 'Mozilla/5.0'};
   @override
-  Stream<Message> getMessageStream() {
-    return _messageSubject.stream;
+  void close() {
+    _closed = true;
+    _timer?.cancel();
+    client.close();
   }
 
-  @override
-  Stream<SourceStatus> getStatusStream() {
-    return _statusSubject.stream;
-  }
-
-  void _onConfigChange() {
-    if (_config.chatToSpeechConfiguration.enabled &&
-        _config.chatToSpeechConfiguration.youtubeVideoId.isNotEmpty) {
-      connect(videoId: _config.chatToSpeechConfiguration.youtubeVideoId);
+  bool _usable(http.Response r) {
+    if (_closed) return false;
+    if (r.statusCode == 200) return true;
+    _timer?.cancel();
+    if (r.statusCode == 429) {
+      failed('YouTube rate limit reached. Try again later.', terminal: true);
+    } else if (r.statusCode == 404 || r.statusCode == 403) {
+      failed('Video or chat unavailable. Check the link and chat permissions.',
+          terminal: true);
     } else {
-      disconnect();
+      failed('YouTube is unavailable.', ambiguous: r.statusCode < 500);
     }
+    return false;
   }
 
-  void connect({required String videoId}) async {
-    if (_isConnected) return;
-    final extractedVideoId = videoId.youtubeVideoId;
-
-    if (extractedVideoId == null) return;
-
-    _isConnected = true;
-    _isFirstFetch = true; // Reset flag for new connection
-    _statusSubject.add(SourceStatus.active);
-
-    // Get the initial continuation token, API key, and context
-    await _getInitialData(extractedVideoId);
-
-    if (_continuation == null || _apiKey == null || _context == null) {
-      _statusSubject.add(SourceStatus.inactive);
-      disconnect();
+  @override
+  void connect(String target) {
+    final channel = target.youtubeChannel;
+    if (channel == null) {
+      unawaited(_load(target));
       return;
     }
-
-    // Start fetching messages
-    _fetchLiveChatMessages();
+    // Check at minutes 0–5, then 7, 9, 11 and 13. Never poll past 15.
+    _timer = Timer.periodic(const Duration(minutes: 1), (timer) {
+      if (timer.tick >= 15) {
+        timer.cancel();
+        failed('No live stream found.', ended: true);
+      } else if (timer.tick <= 5 || timer.tick.isOdd) {
+        unawaited(_load(channel, discovering: true));
+      }
+    });
+    unawaited(_load(channel, discovering: true));
   }
 
-  Future<void> _getInitialData(String extractedVideoId) async {
-    final url = Uri.parse('https://www.youtube.com/watch?v=$extractedVideoId');
-
-    final response = await http.get(url, headers: {
-      'User-Agent': 'Mozilla/5.0',
-    });
-
-    if (response.statusCode == 200) {
-      final body = response.body;
-
-      // Extract API key and context
-      _apiKey = _extractApiKey(body);
-      _context = _extractContext(body);
-
-      // Parse the initial data
-      final initialData = _extractInitialData(body);
-
-      if (initialData != null) {
-        _continuation = _extractContinuation(initialData);
-      } else {
-        _statusSubject.add(SourceStatus.inactive);
-        disconnect();
+  Future<void> _load(String target, {bool discovering = false}) async {
+    try {
+      final path = target.startsWith('@') ? target : 'channel/$target';
+      final url = discovering
+          ? Uri.https('www.youtube.com', '/$path/live')
+          : Uri.https('www.youtube.com', '/watch', {'v': target});
+      final r = await client.get(url, headers: headers).timeout(timeout);
+      if (discovering && r.statusCode >= 500) return;
+      if (!_usable(r)) return;
+      final html = utf8.decode(r.bodyBytes);
+      final player = _player(html);
+      if (discovering) {
+        if (player case {'videoDetails': {'videoId': String id, 'isLive': true}}
+            when id.youtubeVideoId == id) {
+          _timer?.cancel();
+          onVideoResolved?.call(id);
+          target = id;
+        } else {
+          final channel = _offlineChannel(html);
+          if (channel != null) {
+            onMetadata?.call((channel: channel, isLive: false, title: null));
+          }
+          return;
+        }
       }
-    } else {
-      _statusSubject.add(SourceStatus.inactive);
-      disconnect();
+      final token = _extractContinuation(_extractInitialData(html));
+      if (token == null) {
+        failed('Check that the stream is live and chat is enabled.',
+            ambiguous: true);
+        return;
+      }
+      _apiKey = _extractApiKey(html)!;
+      _context = _extractContext(html)!;
+      _poll(token, first: true);
+      final metadata = _extractMetadata(player, target);
+      if (metadata != null) onMetadata?.call(metadata);
+    } on TimeoutException {
+      if (!_closed && !discovering) failed('YouTube timed out.');
+    } on http.ClientException {
+      if (!_closed && !discovering) failed('Unable to reach YouTube.');
+    } on FormatException {
+      failed('Unexpected YouTube response.', ambiguous: true);
+    } on TypeError {
+      failed('Cannot read YouTube chat.', ambiguous: true);
+    } catch (_) {
+      if (!_closed) failed('Unable to reach YouTube.');
     }
+  }
+
+  void _poll(String token, {bool first = false}) async {
+    try {
+      final r = await client
+          .post(
+              Uri.https('www.youtube.com',
+                  '/youtubei/v1/live_chat/get_live_chat', {'key': _apiKey}),
+              headers: {...headers, 'Content-Type': 'application/json'},
+              body: jsonEncode({'context': _context, 'continuation': token}))
+          .timeout(timeout);
+      if (!_usable(r)) return;
+      final data = jsonDecode(utf8.decode(r.bodyBytes));
+      final chat = data['continuationContents']?['liveChatContinuation'];
+      final actions = chat?['actions'] as List? ?? [];
+      if (actions.any((a) =>
+          a['showLiveChatReplayAction'] != null ||
+          a['liveChatEndedAction'] != null)) {
+        failed('Stream ended.', ended: true);
+        return;
+      }
+      final entry = (chat?['continuations'] as List?)?.firstOrNull;
+      final next = entry?['invalidationContinuationData'] ??
+          entry?['timedContinuationData'] ??
+          entry?['reloadContinuationData'];
+      if (next?['continuation'] is! String) {
+        failed('Live chat unavailable. Check whether the stream has ended.',
+            ambiguous: true);
+        return;
+      }
+      // The first response contains history, including after a retry.
+      if (first) {
+        connected();
+      } else {
+        for (final action in actions) {
+          final item = action['addChatItemAction']?['item']
+              ?['liveChatTextMessageRenderer'];
+          if (item == null) continue;
+          final parsed = _parseChatMessage(item);
+          if (parsed != null) message(parsed);
+        }
+      }
+      final delay = (next['timeoutMs'] as int? ?? 5000).clamp(500, 60000);
+      if (!_closed) {
+        _timer = Timer(
+            Duration(milliseconds: delay), () => _poll(next['continuation']));
+      }
+    } on http.ClientException {
+      if (!_closed) failed('YouTube disconnected.');
+    } on TimeoutException {
+      failed('YouTube timed out.');
+    } catch (_) {
+      if (!_closed) failed('Unexpected live chat response.', ambiguous: true);
+    }
+  }
+
+  // Read the player data separately from the live chat continuation.
+  // A missing or malformed player object must never prevent chat startup.
+  dynamic _player(String html) {
+    final match = RegExp(
+            r'ytInitialPlayerResponse\s*=\s*(\{.*?\})\s*;?\s*</script>',
+            dotAll: true)
+        .firstMatch(html);
+    if (match == null) return null;
+    try {
+      return jsonDecode(match.group(1)!);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  StreamMetadata? _extractMetadata(dynamic player, String target) {
+    if (player
+        case {
+          'videoDetails': {
+            'videoId': final videoId,
+            'author': String author,
+            'title': String title
+          }
+        }) {
+      if (videoId == target &&
+          author.trim().isNotEmpty &&
+          title.trim().isNotEmpty) {
+        return (channel: author.trim(), isLive: true, title: title.trim());
+      }
+    }
+    return null;
+  }
+
+  String? _offlineChannel(String html) {
+    try {
+      if (_extractInitialData(html)
+          case {'metadata': {'channelMetadataRenderer': {'title': String name}}}
+          when name.trim().isNotEmpty) {
+        return name.trim();
+      }
+    } on FormatException {
+      // A missing display name must not interrupt channel discovery.
+      return null;
+    }
+    return null;
   }
 
   dynamic _extractInitialData(String html) {
@@ -180,114 +266,7 @@ class YouTubeChatSource implements SourceService {
     return null;
   }
 
-  void _fetchLiveChatMessages() async {
-    if (!_isConnected) return;
-
-    if (_continuation == null || _apiKey == null || _context == null) {
-      _statusSubject.add(SourceStatus.inactive);
-      disconnect();
-      return;
-    }
-
-    final url = Uri.parse(
-        'https://www.youtube.com/youtubei/v1/live_chat/get_live_chat?key=$_apiKey');
-
-    var requestBody = {
-      'context': _context,
-      'continuation': _continuation,
-    };
-
-    final response = await http.post(url,
-        headers: {
-          'Content-Type': 'application/json',
-          'User-Agent': 'Mozilla/5.0',
-        },
-        body: jsonEncode(requestBody));
-
-    if (response.statusCode == 200) {
-      final data = jsonDecode(response.body);
-
-      // Extract messages
-      if (data['continuationContents'] != null &&
-          data['continuationContents']['liveChatContinuation'] != null) {
-        final liveChatContinuation =
-            data['continuationContents']['liveChatContinuation'];
-
-        // Process actions (skip messages on first fetch to avoid historical messages)
-        if (!_isFirstFetch) {
-          final actions =
-              liveChatContinuation['actions'] as List<dynamic>? ?? [];
-
-          for (var action in actions) {
-            if (action['addChatItemAction'] != null) {
-              final item = action['addChatItemAction']['item'];
-              if (item['liveChatTextMessageRenderer'] != null) {
-                final messageRenderer = item['liveChatTextMessageRenderer'];
-                final message = _parseChatMessage(messageRenderer);
-                if (message != null) {
-                  _messageSubject.add(message);
-                }
-              }
-            }
-          }
-        }
-
-        // Get next continuation token and timeout
-        final continuations =
-            liveChatContinuation['continuations'] as List<dynamic>?;
-
-        if (continuations != null && continuations.isNotEmpty) {
-          var continuationData = continuations[0];
-
-          int timeoutMs = 5000; // Default to 5 seconds
-
-          if (continuationData['invalidationContinuationData'] != null) {
-            _continuation = continuationData['invalidationContinuationData']
-                ['continuation'];
-            timeoutMs = continuationData['invalidationContinuationData']
-                    ['timeoutMs'] ??
-                timeoutMs;
-          } else if (continuationData['timedContinuationData'] != null) {
-            _continuation =
-                continuationData['timedContinuationData']['continuation'];
-            timeoutMs = continuationData['timedContinuationData']
-                    ['timeoutMs'] ??
-                timeoutMs;
-          } else if (continuationData['reloadContinuationData'] != null) {
-            _continuation =
-                continuationData['reloadContinuationData']['continuation'];
-            // timeoutMs remains default
-          } else {
-            // Unknown continuation data
-            _statusSubject.add(SourceStatus.inactive);
-            disconnect();
-            return;
-          }
-
-          // Mark first fetch as complete
-          _isFirstFetch = false;
-
-          // Schedule the next fetch
-          Future.delayed(Duration(milliseconds: timeoutMs), () {
-            _fetchLiveChatMessages();
-          });
-        } else {
-          // No continuations found
-          _statusSubject.add(SourceStatus.inactive);
-          disconnect();
-        }
-      } else {
-        // No liveChatContinuation found
-        _statusSubject.add(SourceStatus.inactive);
-        disconnect();
-      }
-    } else {
-      _statusSubject.add(SourceStatus.inactive);
-      disconnect();
-    }
-  }
-
-  Message? _parseChatMessage(dynamic renderer) {
+  streamkit.ChatMessage? _parseChatMessage(dynamic renderer) {
     try {
       final authorName = renderer['authorName']['simpleText'];
       final authorExternalChannelId =
@@ -297,7 +276,7 @@ class YouTubeChatSource implements SourceService {
       final messageRuns = renderer['message']['runs'] as List<dynamic>;
 
       String rawMessage = '';
-      Set<String> emoteSet = {};
+      final emotes = <streamkit.EmotePosition>[];
 
       for (var run in messageRuns) {
         if (run['text'] != null) {
@@ -306,47 +285,34 @@ class YouTubeChatSource implements SourceService {
           final emoji = run['emoji'];
           final emojiShortcuts = emoji['shortcuts'] as List<dynamic>?;
 
-          String emoteText;
-          String emoteName;
-
-          if (emojiShortcuts != null && emojiShortcuts.isNotEmpty) {
-            emoteName = emojiShortcuts.first;
-            emoteText = emoteName;
-          } else {
-            final searchTerms = emoji['searchTerms'] as List<dynamic>?;
-            if (searchTerms != null && searchTerms.isNotEmpty) {
-              emoteName = searchTerms.first;
-              emoteText = emoteName;
-            } else {
-              // Fallback to emoji ID if available
-              emoteName = emoji['emojiId'] ?? 'unknown_emoji';
-              emoteText = emoteName;
-            }
-          }
-
-          rawMessage += emoteText;
-          emoteSet.add(emoteName);
+          final text = emojiShortcuts?.firstOrNull ??
+              (emoji['searchTerms'] as List?)?.firstOrNull ??
+              emoji['emojiId'] ??
+              'unknown_emoji';
+          if (text is! String || text.isEmpty) continue;
+          emotes.add(streamkit.EmotePosition(
+              startPosition: rawMessage.length,
+              endPosition: rawMessage.length + text.length - 1));
+          rawMessage += text;
         }
       }
 
+      final micros = int.tryParse('${renderer['timestampUsec']}');
       return streamkit.ChatMessage(
+        source: MessageSource.youtube,
+        sentAt: micros != null && micros > 0 && micros <= 8640000000000000000
+            ? DateTime.fromMicrosecondsSinceEpoch(micros, isUtc: true)
+            : DateTime.now().toUtc(),
         id: renderer['id'],
         username: authorName,
         userId: authorExternalChannelId,
         suggestedSpeechMessage: rawMessage,
         rawMessage: rawMessage,
-        emotePositions: _generateEmotePositions(rawMessage, emoteSet),
-        emoteList: emoteSet.toList(),
+        emotePositions: emotes,
       );
     } catch (e) {
       // Handle exception
     }
     return null;
-  }
-
-  void disconnect() {
-    _isConnected = false;
-    _isFirstFetch = true; // Reset flag for next connection
-    _statusSubject.add(SourceStatus.inactive);
   }
 }

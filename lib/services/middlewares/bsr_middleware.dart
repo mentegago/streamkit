@@ -13,7 +13,7 @@ class BsrMiddleware implements Middleware {
   @override
   Future<Message?> process(Message message) async {
     if (message is! ChatMessage) return message;
-    if (!_config.chatToSpeechConfiguration.readBsr) return message;
+    if (!_config.get(Settings.readBsr)) return message;
 
     final command = message.rawMessage.toLowerCase().trim().split(' ');
     if (command.length < 2 || command[0] != '!bsr') return message;
@@ -22,7 +22,7 @@ class BsrMiddleware implements Middleware {
     try {
       final songName = await _beatSaverUtil.getSongName(bsrCode: bsrCode);
       final filteredSongName =
-          _config.chatToSpeechConfiguration.readBsrSafely ? "a song" : songName;
+          _config.get(Settings.readBsrSafely) ? "a song" : songName;
 
       return message.copyWith(
         suggestedSpeechMessage:

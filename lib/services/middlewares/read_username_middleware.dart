@@ -11,7 +11,7 @@ class ReadUsernameMiddleware implements Middleware {
   @override
   Future<Message?> process(Message message) async {
     if (message is! ChatMessage) return message;
-    if (_config.chatToSpeechConfiguration.readUsername) {
+    if (_config.get(Settings.readUsername)) {
       return message.copyWith(
         suggestedSpeechMessage:
             "${message.username.toLowerCase().replaceAll("_", " ")}, ${message.suggestedSpeechMessage}",

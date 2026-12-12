@@ -1,3 +1,4 @@
+import '../enums/message_source.dart';
 import 'package:streamkit_tts/models/enums/languages_enum.dart';
 import 'package:streamkit_tts/models/messages/message.dart';
 
@@ -12,12 +13,16 @@ class EmotePosition {
 }
 
 class ChatMessage extends Message {
+  final MessageSource source;
+  final DateTime sentAt;
   final String rawMessage;
   final List<EmotePosition> emotePositions;
   final List<String> emoteList;
 
   ChatMessage({
     required super.id,
+    required this.source,
+    required this.sentAt,
     required super.username,
     required super.userId,
     required super.suggestedSpeechMessage,
@@ -41,6 +46,8 @@ class ChatMessage extends Message {
   }) {
     return ChatMessage(
       id: id,
+      source: source,
+      sentAt: sentAt,
       username: username ?? this.username,
       userId: userId ?? this.userId,
       suggestedSpeechMessage:

@@ -51,7 +51,7 @@ class _VolumeControl extends HookWidget {
   @override
   Widget build(BuildContext context) {
     final volume = context.select(
-      (Config config) => config.chatToSpeechConfiguration.volume,
+      (Config config) => config.get(Settings.volume),
     );
     final isExpanded = useState(false);
 
@@ -96,7 +96,7 @@ class _VolumeControl extends HookWidget {
                       borderRadius: BorderRadius.circular(24),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withOpacity(0.1),
+                          color: Colors.black.withValues(alpha: 0.1),
                           blurRadius: 8,
                           offset: const Offset(0, -2),
                         ),
@@ -126,7 +126,8 @@ class _VolumeControl extends HookWidget {
                                 min: 0,
                                 max: 100,
                                 onChanged: (value) {
-                                  context.read<Config>().setVolume(value);
+                                  Settings.volume
+                                      .set(context.read<Config>(), value);
                                 },
                               ),
                             ),

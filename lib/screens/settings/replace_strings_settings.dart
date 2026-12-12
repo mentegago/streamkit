@@ -1,3 +1,4 @@
+import 'rule_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:streamkit_tts/models/config_model.dart';
@@ -23,7 +24,7 @@ class _ReplaceListConfigGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final rules = context.select(
-      (Config config) => config.chatToSpeechConfiguration.replaceStringRules,
+      (Config config) => config.get(Settings.replaceStringRules),
     );
 
     return ConfigContainer(
@@ -42,12 +43,8 @@ class _ReplaceListConfigGroup extends StatelessWidget {
             physics: const NeverScrollableScrollPhysics(),
             buildDefaultDragHandles: false,
             itemCount: rules.length,
-            onReorder: (oldIndex, newIndex) {
-              if (newIndex > oldIndex) newIndex--;
-              final updated = List<ReplaceStringRule>.from(rules);
-              updated.insert(newIndex, updated.removeAt(oldIndex));
-              context.read<Config>().setReplaceStringRules(updated);
-            },
+            onReorder: (from, to) =>
+                context.read<Config>().replacements.move(from, to),
             itemBuilder: (context, i) => _RuleListItem(
               key: ValueKey(rules[i].id),
               rule: rules[i],
@@ -113,14 +110,13 @@ class _AddRuleButton extends StatelessWidget {
   }
 
   void _showRuleDialog(BuildContext context) {
-    showRuleDialog(context, existingRule: null, index: null);
+    showRuleDialog(context, existingRule: null);
   }
 }
 
 void showRuleDialog(
   BuildContext context, {
   required ReplaceStringRule? existingRule,
-  required int? index,
 }) {
   final fromController = TextEditingController(text: existingRule?.from ?? '');
   final toController = TextEditingController(text: existingRule?.to ?? '');
@@ -167,7 +163,7 @@ void showRuleDialog(
                 onFieldSubmitted: (_) {
                   if (formKey.currentState!.validate()) {
                     _saveRule(context, fromController, toController,
-                        caseSensitive, wholeWord, index, existingRule?.id);
+                        caseSensitive, wholeWord, existingRule?.id);
                     Navigator.of(context).pop();
                   }
                 },
@@ -199,7 +195,7 @@ void showRuleDialog(
             onPressed: () {
               if (formKey.currentState!.validate()) {
                 _saveRule(context, fromController, toController, caseSensitive,
-                    wholeWord, index, existingRule?.id);
+                    wholeWord, existingRule?.id);
                 Navigator.of(context).pop();
               }
             },
@@ -217,12 +213,9 @@ void _saveRule(
   TextEditingController toController,
   bool caseSensitive,
   bool wholeWord,
-  int? index,
   String? existingId,
 ) {
   final config = context.read<Config>();
-  final rules = List<ReplaceStringRule>.from(
-      config.chatToSpeechConfiguration.replaceStringRules);
   final newRule = ReplaceStringRule(
     id: existingId,
     from: fromController.text,
@@ -231,13 +224,7 @@ void _saveRule(
     wholeWord: wholeWord,
   );
 
-  if (index != null) {
-    rules[index] = newRule;
-  } else {
-    rules.add(newRule);
-  }
-
-  config.setReplaceStringRules(rules);
+  config.replacements.save(newRule);
 }
 
 class _RuleListItem extends StatelessWidget {
@@ -304,8 +291,7 @@ class _RuleListItem extends StatelessWidget {
             ),
           ),
           IconButton(
-            onPressed: () =>
-                showRuleDialog(context, existingRule: rule, index: index),
+            onPressed: () => showRuleDialog(context, existingRule: rule),
             icon: const Icon(Icons.edit),
             style: IconButton.styleFrom(
                 minimumSize: const Size(32, 32), iconSize: 18),
@@ -339,13 +325,8 @@ class _RuleListItem extends StatelessWidget {
     );
   }
 
-  void _removeRule(BuildContext context) {
-    final config = context.read<Config>();
-    final rules = List<ReplaceStringRule>.from(
-        config.chatToSpeechConfiguration.replaceStringRules);
-    rules.removeAt(index);
-    config.setReplaceStringRules(rules);
-  }
+  void _removeRule(BuildContext context) =>
+      context.read<Config>().replacements.remove(rule.id);
 }
 
 class _Badge extends StatelessWidget {

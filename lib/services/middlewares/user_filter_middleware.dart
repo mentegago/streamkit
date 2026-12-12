@@ -1,4 +1,4 @@
-import 'package:streamkit_tts/flavor_config.dart';
+import '../../models/enums/message_source.dart';
 import 'package:streamkit_tts/models/config_model.dart';
 import 'package:streamkit_tts/models/messages/chat_message.dart';
 import 'package:streamkit_tts/models/messages/message.dart';
@@ -13,23 +13,11 @@ class UserFilterMiddleware implements Middleware {
   Future<Message?> process(Message message) async {
     if (message is! ChatMessage) return message;
 
-    // YouTube matches by channel ID; Twitch matches by username.
-    final identifier = FlavorConfig.isYouTube
-        ? message.userId.toLowerCase()
-        : message.username.toLowerCase();
-
-    if (_config.chatToSpeechConfiguration.isWhitelistingFilter) {
-      if (_config.chatToSpeechConfiguration.filteredUserIds
-          .contains(identifier)) {
-        return message;
-      }
-    } else {
-      if (!_config.chatToSpeechConfiguration.filteredUserIds
-          .contains(identifier)) {
-        return message;
-      }
-    }
-
-    return null;
+    final source = message.source;
+    final youtube = source == MessageSource.youtube;
+    final id = youtube ? message.userId : message.username.toLowerCase();
+    final matched = _config.get(Settings.users(source)).contains(id) ||
+        (youtube && _config.get(Settings.legacyIds).contains(id.toLowerCase()));
+    return matched == _config.get(Settings.whitelist(source)) ? message : null;
   }
 }

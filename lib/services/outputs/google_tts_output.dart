@@ -1,3 +1,5 @@
+import 'package:uuid/uuid.dart';
+import 'package:path/path.dart' as p;
 import 'dart:io';
 import 'dart:math';
 import 'package:http/http.dart' as http;
@@ -17,32 +19,18 @@ class GoogleTtsOutputPreparedMessage extends PreparedMessage {
 
 class GoogleTtsOutput implements OutputService {
   final AudioPlayer _audioPlayer = AudioPlayer();
-  final Config _config;
-  Directory? _tempAudioDir;
+  final _tempAudioDir = getTemporaryDirectory().then((dir) =>
+      Directory(p.join(dir.path, 'StreamKit')).create(recursive: true));
 
   final _maxMessageLength = 120; // Important for Google TTS limit.
   final _audioPlayTimeout = const Duration(seconds: 30); // In case audio hangs.
   final _audioPrepareTimeout = const Duration(seconds: 10);
 
-  GoogleTtsOutput({required Config config}) : _config = config {
-    _audioPlayer.play();
-
-    config.addListener(_handleConfigChange);
-    _handleConfigChange();
+  GoogleTtsOutput({required Config config}) {
+    config
+        .watch(Settings.volume)
+        .listen((volume) => _audioPlayer.setVolume(volume / 100));
   }
-
-  void _handleConfigChange() {
-    if ((_audioPlayer.volume * 100 - _config.chatToSpeechConfiguration.volume)
-            .abs() >
-        1) {
-      _audioPlayer.setVolume(_config.chatToSpeechConfiguration.volume / 100.0);
-    }
-
-    if (!_config.chatToSpeechConfiguration.enabled) {
-      _audioPlayer.stop();
-    }
-  }
-
   @override
   Future<PreparedMessage> prepareMessage(Message message) async {
     try {
@@ -71,27 +59,8 @@ class GoogleTtsOutput implements OutputService {
 
       if (response.statusCode == 200) {
         // Get the temporary directory
-        final Directory tempDir = _tempAudioDir ??
-            await getTemporaryDirectory().then((dir) async {
-              final directory = Directory(
-                Platform.isWindows
-                    ? '${dir.path}\\Mentega StreamKit for YouTube'
-                    : '${dir.path}/Mentega StreamKit for YouTube',
-              );
-
-              if (await directory.exists()) {
-                await directory.delete(recursive: true);
-              }
-
-              return await directory.create(recursive: true);
-            });
-
-        _tempAudioDir = tempDir;
-
-        final String filePath = Platform.isWindows
-            ? '${tempDir.path}\\streamkit_${message.id}.mp3'
-            : '${tempDir.path}/streamkit_${message.id}.mp3';
-        final File file = File(filePath);
+        final tempDir = await _tempAudioDir;
+        final file = File(p.join(tempDir.path, '${const Uuid().v4()}.mp3'));
 
         // Write the audio data to the file
         await file.writeAsBytes(response.bodyBytes);
@@ -126,7 +95,9 @@ class GoogleTtsOutput implements OutputService {
       await _audioPlayer.setFilePath(file.path);
 
       // Play the audio
-      await _audioPlayer.play();
+      await _audioPlayer
+          .play()
+          .timeout(_audioPlayTimeout, onTimeout: _audioPlayer.stop);
 
       // Wait until playback is complete
       await _audioPlayer.processingStateStream

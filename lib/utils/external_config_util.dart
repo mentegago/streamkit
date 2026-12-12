@@ -1,8 +1,6 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:streamkit_tts/models/name_fix_config_model.dart';
-import 'package:path_provider/path_provider.dart';
 
 class ExternalConfig {
   final String userAgent = 'MentegaStreamKit';
@@ -14,16 +12,6 @@ class ExternalConfig {
   Set<String> get panciList => _panciList;
   NameFixConfig get nameFixConfig => _nameFixConfig;
   NameFixConfig get wordFixConfig => _wordFixConfig;
-  String get appPath => _appPath;
-  String get configPath => _configPath;
-
-  final _appPath = Platform.resolvedExecutable.lastIndexOf('\\') != -1
-      ? Platform.resolvedExecutable
-          .substring(0, Platform.resolvedExecutable.lastIndexOf('\\'))
-      : Platform.resolvedExecutable
-          .substring(0, Platform.resolvedExecutable.lastIndexOf('/'));
-
-  late final String _configPath;
 
   ExternalConfig() {
     _loadExternalConfigs();
@@ -35,24 +23,12 @@ class ExternalConfig {
     loadWordFixList().onError((_, __) {});
   }
 
-  Future<void> loadConfigPath() async {
-    final appDataDir = await getApplicationDocumentsDirectory();
-    final directory =
-        Directory("${appDataDir.path}\\Mentega StreamKit\\Chat Reader");
-    if (!await directory.exists()) {
-      await directory.create(recursive: true);
-    }
-
-    _configPath = directory.path;
-  }
-
   Future<void> loadPanciList() async {
     try {
       final response = await http.get(Uri.parse(
         "https://mentegago.github.io/streamkit-config/panci.txt",
       ));
 
-      print("Panci list response: ${response.body}");
       if (response.statusCode != 200) return;
       _panciList.clear();
 
@@ -61,7 +37,6 @@ class ExternalConfig {
         _panciList.add(element);
       });
     } catch (e) {
-      print(e);
       rethrow;
     }
   }
