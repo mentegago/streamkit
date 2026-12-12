@@ -12,7 +12,6 @@ class SettingsRepository {
   File get primary => file('settings.json');
   File get backup => file('settings.json.bak');
   AppSettings current = const AppSettings();
-  AppSettings? alternate;
   String? notice;
   bool readOnly = false;
   Timer? _timer;
@@ -73,11 +72,7 @@ class SettingsRepository {
 
       final t = await old('config.json'), y = await old('config_youtube.json');
       current = AppSettings.migrate(t, y);
-      if (t != null && y != null) {
-        final other = AppSettings.migrate(t, y, preferYoutube: true);
-        if (other.toJson() != current.toJson()) alternate = other;
-      }
-      if (alternate == null && (t != null || y != null)) await flush();
+      if (t != null || y != null) await flush();
     } catch (_) {
       readOnly = true;
       notice =
@@ -98,7 +93,7 @@ class SettingsRepository {
 
   Future<void> flush() {
     _timer?.cancel();
-    if (readOnly || alternate != null) return _writes;
+    if (readOnly) return _writes;
     final snapshot = current;
     return _writes = _writes.then((_) async {
       try {

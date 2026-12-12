@@ -18,28 +18,9 @@ class _HomeState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final repo = context.read<Config>().repository;
-      if (repo.alternate != null) {
-        final youtube = await showDialog<bool>(
-            context: context,
-            barrierDismissible: false,
-            builder: (ctx) => AlertDialog(
-                    title: const Text('Choose shared settings'),
-                    content: const Text(
-                        'Your Twitch and YouTube preferences differ. Choose which speech and cleanup settings to use. Both user filters and the original files will be kept.'),
-                    actions: [
-                      for (final yt in [false, true])
-                        TextButton(
-                            onPressed: () => Navigator.pop(ctx, yt),
-                            child: Text(yt ? 'Use YouTube' : 'Use Twitch'))
-                    ]));
-        final selected = youtube == true ? repo.alternate! : repo.current;
-        repo.alternate = null;
-        repo.update(selected, immediate: true);
-      }
-      if (!mounted) return;
       context.read<SourceManager>().resume();
       if (repo.notice != null) {
         ScaffoldMessenger.of(context)

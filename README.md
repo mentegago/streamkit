@@ -18,11 +18,12 @@ If you're a streamer and need support for another language, please also submit i
 ## Usage
 Install the Windows installer from [Releases](https://github.com/mentegago/streamkit/releases/latest). Choose Twitch or YouTube, then add the other source whenever you need it.
 
-- Enter a Twitch channel name. Twitch resumes on launch if it was running at exit and resume is enabled.
-- Paste a YouTube stream URL or video ID for each session. Remembering the last video enables a history button without starting it automatically.
+- Enter a Twitch channel name. Twitch resumes on launch if it was running at exit.
+- Enter a YouTube @handle or channel URL. StreamKit looks for a live stream for up to 15 minutes and resumes the channel on launch if it was active at exit. When a stream ends, press Start to look again.
+- To connect to a specific stream, open the YouTube three-dot menu and choose **Use video ID**. Paste a video URL or ID. The video ID is used only for that connection.
 - Stop clears that source’s waiting messages. Remove source also hides its card and keeps its filters. A message already playing finishes normally.
 - In Settings, set separate user lists for Twitch usernames and case-sensitive YouTube channel IDs. Re-enter legacy lowercased IDs for exact matching.
-- The first run imports config.json and config_youtube.json from Documents/Mentega StreamKit/Chat Reader. If shared preferences differ, choose a source. Keep the originals for rollback.
+- On first launch, StreamKit imports settings from Documents/Mentega StreamKit/Chat Reader. If both files exist, it uses config.json and shows the YouTube card. If only config_youtube.json exists, it imports YouTube settings. Both original files stay intact.
 - Settings → Configuration opens the application support directory containing settings.json and its backup. Exports exclude the session. Import and reset stop both chats.
 
 ## Building

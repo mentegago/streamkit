@@ -1,8 +1,10 @@
+import '../../models/stream_metadata.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../../models/messages/chat_message.dart' as streamkit;
 import '../../models/enums/message_source.dart';
+import '../../utils/youtube_util.dart';
 import 'source_service.dart';
 
 class YouTubeChatSource extends SourceService {
@@ -24,25 +26,62 @@ class YouTubeChatSource extends SourceService {
   bool _usable(http.Response r) {
     if (_closed) return false;
     if (r.statusCode == 200) return true;
-    if (r.statusCode == 404 || r.statusCode == 403) {
+    _timer?.cancel();
+    if (r.statusCode == 429) {
+      failed('YouTube rate limit reached. Try again later.', terminal: true);
+    } else if (r.statusCode == 404 || r.statusCode == 403) {
       failed('Video or chat unavailable. Check the link and chat permissions.',
           terminal: true);
     } else {
-      failed('YouTube is unavailable.',
-          ambiguous: r.statusCode < 500 && r.statusCode != 429);
+      failed('YouTube is unavailable.', ambiguous: r.statusCode < 500);
     }
     return false;
   }
 
   @override
-  void connect(String target) async {
+  void connect(String target) {
+    final channel = target.youtubeChannel;
+    if (channel == null) {
+      unawaited(_load(target));
+      return;
+    }
+    // Check at minutes 0–5, then 7, 9, 11 and 13. Never poll past 15.
+    _timer = Timer.periodic(const Duration(minutes: 1), (timer) {
+      if (timer.tick >= 15) {
+        timer.cancel();
+        failed('No live stream found.', ended: true);
+      } else if (timer.tick <= 5 || timer.tick.isOdd) {
+        unawaited(_load(channel, discovering: true));
+      }
+    });
+    unawaited(_load(channel, discovering: true));
+  }
+
+  Future<void> _load(String target, {bool discovering = false}) async {
     try {
-      final r = await client
-          .get(Uri.https('www.youtube.com', '/watch', {'v': target}),
-              headers: headers)
-          .timeout(timeout);
+      final path = target.startsWith('@') ? target : 'channel/$target';
+      final url = discovering
+          ? Uri.https('www.youtube.com', '/$path/live')
+          : Uri.https('www.youtube.com', '/watch', {'v': target});
+      final r = await client.get(url, headers: headers).timeout(timeout);
+      if (discovering && r.statusCode >= 500) return;
       if (!_usable(r)) return;
       final html = utf8.decode(r.bodyBytes);
+      final player = _player(html);
+      if (discovering) {
+        if (player case {'videoDetails': {'videoId': String id, 'isLive': true}}
+            when id.youtubeVideoId == id) {
+          _timer?.cancel();
+          onVideoResolved?.call(id);
+          target = id;
+        } else {
+          final channel = _offlineChannel(html);
+          if (channel != null) {
+            onMetadata?.call((channel: channel, isLive: false, title: null));
+          }
+          return;
+        }
+      }
       final token = _extractContinuation(_extractInitialData(html));
       if (token == null) {
         failed('Check that the stream is live and chat is enabled.',
@@ -52,6 +91,12 @@ class YouTubeChatSource extends SourceService {
       _apiKey = _extractApiKey(html)!;
       _context = _extractContext(html)!;
       _poll(token, first: true);
+      final metadata = _extractMetadata(player, target);
+      if (metadata != null) onMetadata?.call(metadata);
+    } on TimeoutException {
+      if (!_closed && !discovering) failed('YouTube timed out.');
+    } on http.ClientException {
+      if (!_closed && !discovering) failed('Unable to reach YouTube.');
     } on FormatException {
       failed('Unexpected YouTube response.', ambiguous: true);
     } on TypeError {
@@ -113,6 +158,53 @@ class YouTubeChatSource extends SourceService {
     } catch (_) {
       if (!_closed) failed('Unexpected live chat response.', ambiguous: true);
     }
+  }
+
+  // Read the player data separately from the live chat continuation.
+  // A missing or malformed player object must never prevent chat startup.
+  dynamic _player(String html) {
+    final match = RegExp(
+            r'ytInitialPlayerResponse\s*=\s*(\{.*?\})\s*;?\s*</script>',
+            dotAll: true)
+        .firstMatch(html);
+    if (match == null) return null;
+    try {
+      return jsonDecode(match.group(1)!);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  StreamMetadata? _extractMetadata(dynamic player, String target) {
+    if (player
+        case {
+          'videoDetails': {
+            'videoId': final videoId,
+            'author': String author,
+            'title': String title
+          }
+        }) {
+      if (videoId == target &&
+          author.trim().isNotEmpty &&
+          title.trim().isNotEmpty) {
+        return (channel: author.trim(), isLive: true, title: title.trim());
+      }
+    }
+    return null;
+  }
+
+  String? _offlineChannel(String html) {
+    try {
+      if (_extractInitialData(html)
+          case {'metadata': {'channelMetadataRenderer': {'title': String name}}}
+          when name.trim().isNotEmpty) {
+        return name.trim();
+      }
+    } on FormatException {
+      // A missing display name must not interrupt channel discovery.
+      return null;
+    }
+    return null;
   }
 
   dynamic _extractInitialData(String html) {

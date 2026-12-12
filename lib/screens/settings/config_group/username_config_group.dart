@@ -6,9 +6,8 @@ class UsernameConfig extends StatelessWidget {
   const UsernameConfig({super.key});
   @override
   Widget build(BuildContext context) =>
-      const ConfigContainer(title: 'Sender', children: [
+      const ConfigContainer(title: 'Name handling', children: [
         ReadUsernameSetting(),
         ReadEmptyNameSetting(),
-        AnnouncePlatformSetting()
       ]);
 }

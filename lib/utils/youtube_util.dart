@@ -1,4 +1,36 @@
 extension YouTubeStringExtension on String {
+  /// Store handles and channel IDs independently of the current broadcast.
+  String? get youtubeChannel {
+    var value = trim();
+    if (value.contains('/')) {
+      final uri =
+          Uri.tryParse(value.contains('://') ? value : 'https://$value');
+      if (uri == null ||
+          !['http', 'https'].contains(uri.scheme) ||
+          !['youtube.com', 'www.youtube.com', 'm.youtube.com']
+              .contains(uri.host)) {
+        return null;
+      }
+      final parts = uri.pathSegments.where((part) => part.isNotEmpty).toList();
+      if (parts.isNotEmpty &&
+          ['live', 'streams', 'videos', 'featured'].contains(parts.last)) {
+        parts.removeLast();
+      }
+      if (parts.length == 1 && parts.first.startsWith('@')) {
+        value = parts.first;
+      } else if (parts.length == 2 && parts.first == 'channel') {
+        value = parts.last;
+      } else {
+        return null;
+      }
+    }
+    if (RegExp(r'^UC[a-zA-Z0-9_-]{22}$').hasMatch(value)) return value;
+    return RegExp(r'^@[\p{L}\p{M}\p{N}_.·-]{1,30}$', unicode: true)
+            .hasMatch(value)
+        ? value
+        : null;
+  }
+
   String? get youtubeVideoId {
     final String input = this;
 

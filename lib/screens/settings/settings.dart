@@ -1,9 +1,9 @@
+import '../../widgets/menu_settings.dart';
 import 'package:provider/provider.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../models/config_model.dart';
 import '../../services/sources/source_manager.dart';
-import '../../widgets/settings.dart';
 import '../../widgets/config_container.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -22,9 +22,6 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) => const InnerScreen(
         title: "Settings",
         children: [
-          ConfigContainer(
-              title: 'Platforms',
-              children: [ResumeTwitchSetting(), RememberVideoSetting()]),
           LanguageDetectionConfigGroup(),
           MessageCleanUpConfig(),
           UsernameConfig(),
@@ -80,18 +77,19 @@ class _StorageSettings extends StatelessWidget {
     }
 
     return ConfigContainer(title: 'Configuration', children: [
-      ListTile(
-          title: const Text('Open settings folder'),
-          leading: const Icon(Icons.folder_open),
-          onTap: () => run(() async {
+      MenuSettings(
+          title: 'Open settings folder',
+          left: const Icon(Icons.folder_open),
+          onPressed: () => run(() async {
                 if (!await launchUrl(repo.directory.uri)) {
                   throw const FileSystemException();
                 }
               })),
-      ListTile(
-          title: const Text('Export settings'),
-          leading: const Icon(Icons.file_upload_outlined),
-          onTap: () => run(() async {
+      const Divider(height: 1, indent: 50),
+      MenuSettings(
+          title: 'Export settings',
+          left: const Icon(Icons.file_upload_outlined),
+          onPressed: () => run(() async {
                 final save = await getSaveLocation(
                     suggestedName: 'StreamKit-settings.json',
                     acceptedTypeGroups: types);
@@ -104,20 +102,22 @@ class _StorageSettings extends StatelessWidget {
                   await file.writeAsString(repo.current.toJson(export: true));
                 }
               })),
-      ListTile(
-          title: const Text('Import settings'),
-          leading: const Icon(Icons.file_download_outlined),
-          onTap: () => run(() async {
+      const Divider(height: 1, indent: 50),
+      MenuSettings(
+          title: 'Import settings',
+          left: const Icon(Icons.file_download_outlined),
+          onPressed: () => run(() async {
                 final file = await openFile(acceptedTypeGroups: types);
                 if (file != null) {
                   await replace(AppSettings.fromJson(await file.readAsString(),
                       importing: true));
                 }
               })),
-      ListTile(
-          title: const Text('Reset to defaults'),
-          leading: const Icon(Icons.restore),
-          onTap: () => replace(const AppSettings()))
+      const Divider(height: 1, indent: 50),
+      MenuSettings(
+          title: 'Reset to defaults',
+          left: const Icon(Icons.restore),
+          onPressed: () => replace(const AppSettings()))
     ]);
   }
 }

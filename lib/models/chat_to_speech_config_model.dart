@@ -6,8 +6,6 @@ import 'enums/tts_source.dart';
 import 'replace_string_rule.dart';
 import 'word_filter_rule.dart';
 
-enum Announcement { never, multiple, always }
-
 /// Keys own the JSON path, default and codec. Writes are typed on the key.
 class SettingKey<T> {
   final String path;
@@ -31,9 +29,6 @@ abstract final class Settings {
   static final ttsSource = SettingKey<TtsSource>(
       'speech.ttsSource', TtsSource.google,
       decode: (v) => TtsSource.values.byName(v), encode: _name);
-  static final announce = SettingKey<Announcement>(
-      'speech.announce', Announcement.never,
-      decode: (v) => Announcement.values.byName(v), encode: _name);
   static final volume = SettingKey<double>('speech.volume', 100,
       decode: (v) => (v as num).clamp(0, 100).toDouble());
   static final languages = SettingKey<Set<Language>>('speech.languages',
@@ -54,7 +49,10 @@ abstract final class Settings {
           (v as List).map((r) => ReplaceStringRule.fromMap(r))),
       encode: (v) => v.map((r) => r.toMap()).toList());
   static const channel = SettingKey<String>('sources.twitch.channel', '');
-  static const lastVideo = SettingKey<String>('session.lastVideo', '');
+  static const youtubeChannel =
+      SettingKey<String>('sources.youtube.channel', '');
+  static const youtubeWasRunning =
+      SettingKey<bool>('session.youtubeWasRunning', false);
   static SettingKey<Set<String>> _users(String path) =>
       SettingKey<Set<String>>(path, const {},
           decode: (v) => Set<String>.unmodifiable((v as List).cast<String>()),
@@ -82,14 +80,10 @@ abstract final class Settings {
       SettingKey<bool>('integrations.readBsrSafely', false);
   static const ignoreBttvEmotes =
       SettingKey<bool>('sources.twitch.ignoreBttvEmotes', true);
-  static const resumeOnLaunch =
-      SettingKey<bool>('sources.twitch.resumeOnLaunch', true);
   static const twitchConfigured =
       SettingKey<bool>('sources.twitch.configured', false);
   static const youtubeConfigured =
       SettingKey<bool>('sources.youtube.configured', false);
-  static const rememberLastVideo =
-      SettingKey<bool>('sources.youtube.rememberLastVideo', false);
   static const twitchWhitelist =
       SettingKey<bool>('sources.twitch.whitelist', false);
   static const youtubeWhitelist =
@@ -101,13 +95,13 @@ abstract final class Settings {
   static final _all = <SettingKey<dynamic>>[
     themeMode,
     ttsSource,
-    announce,
     volume,
     languages,
     wordFilterRules,
     replaceStringRules,
     channel,
-    lastVideo,
+    youtubeChannel,
+    youtubeWasRunning,
     twitchUsers,
     youtubeUsers,
     legacyIds,
@@ -120,10 +114,8 @@ abstract final class Settings {
     readBsr,
     readBsrSafely,
     ignoreBttvEmotes,
-    resumeOnLaunch,
     twitchConfigured,
     youtubeConfigured,
-    rememberLastVideo,
     twitchWhitelist,
     youtubeWhitelist,
     isWordlistWhitelist,
@@ -172,25 +164,20 @@ class AppSettings {
         invalid(k.path);
       }
     }
-    if (values[Settings.rememberLastVideo] != true) {
-      values.remove(Settings.lastVideo);
-    }
     if (values.isEmpty) throw const FormatException('No settings found');
     return AppSettings._(values);
   }
 
   factory AppSettings.migrate(
-      Map<String, dynamic>? twitch, Map<String, dynamic>? youtube,
-      {bool preferYoutube = false}) {
-    final shared =
-        (preferYoutube ? youtube : twitch) ?? twitch ?? youtube ?? {};
+      Map<String, dynamic>? twitch, Map<String, dynamic>? youtube) {
+    final shared = twitch ?? youtube ?? {};
     final values = <SettingKey<dynamic>, Object?>{};
     for (final k in Settings._all) {
       if (k.path.startsWith('sources.') || k.path.startsWith('session.')) {
         continue;
       }
       final name = k.path.split('.').last;
-      final raw = shared[name] ?? twitch?[name] ?? youtube?[name];
+      final raw = shared[name];
       if (raw != null) {
         try {
           values[k] = k.parse(raw);
@@ -209,16 +196,18 @@ class AppSettings {
     values[Settings.ignoreBttvEmotes] = twitch?['ignoreBttvEmotes'] != false;
     values[Settings.youtubeConfigured] = youtube != null;
     values[Settings.twitchWhitelist] = twitch?['isWhitelistingFilter'] == true;
-    values[Settings.youtubeWhitelist] =
-        youtube?['isWhitelistingFilter'] == true;
     values[Settings.twitchUsers] = Set<String>.unmodifiable(Settings.twitchUsers
         .parse(twitch?['filteredUsernames'] ?? [])
         .map((u) => u.toLowerCase()));
-    final ids =
-        Settings.youtubeUsers.parse(youtube?['filteredUsernames'] ?? []);
-    values[Settings.youtubeUsers] = ids;
-    values[Settings.legacyIds] =
-        Set<String>.unmodifiable(ids.where((u) => u == u.toLowerCase()));
+    if (twitch == null && youtube != null) {
+      values[Settings.youtubeWhitelist] =
+          youtube['isWhitelistingFilter'] == true;
+      final ids =
+          Settings.youtubeUsers.parse(youtube['filteredUsernames'] ?? []);
+      values[Settings.youtubeUsers] = ids;
+      values[Settings.legacyIds] =
+          Set<String>.unmodifiable(ids.where((u) => u == u.toLowerCase()));
+    }
     return AppSettings._(values);
   }
 }

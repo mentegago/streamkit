@@ -1,3 +1,7 @@
+import 'package:streamkit_tts/screens/settings/user_filter_settings.dart';
+import 'package:streamkit_tts/utils/theme_extensions.dart';
+import 'package:streamkit_tts/screens/settings/config_group/message_cleanup_config_group.dart';
+import 'package:streamkit_tts/screens/settings/config_group/username_config_group.dart';
 import 'package:streamkit_tts/screens/settings/rule_editor.dart';
 import 'package:streamkit_tts/models/word_filter_rule.dart';
 import 'dart:async';
@@ -33,7 +37,11 @@ class Memory extends SettingsRepository {
 class FakeChat extends SourceService {
   bool closed = false;
   @override
-  void connect(String target) {}
+  void connect(String target) {
+    this.target = target;
+  }
+
+  String? target;
   @override
   void close() {
     closed = true;
@@ -126,18 +134,25 @@ void main() {
     expect(speech.played, messages.skip(1).map((m) => m.id));
   });
 
-  test('legacy merge retains both filters, session is excluded from export',
+  test(
+      'first launch keeps Twitch settings and shows YouTube without importing its video',
       () async {
-    config.update(AppSettings.migrate({
-      'channels': ['test'],
-      'enabled': true,
-      'filteredUsernames': ['TEST']
-    }, {
-      'enabled': true,
-      'filteredUsernames': ['abc'],
-      'isWhitelistingFilter': true
-    }));
-    final s = AppSettings.fromJson(config.repository.current.toJson());
+    final dir = await Directory.systemTemp.createTemp('streamkit_legacy');
+    addTearDown(() => dir.delete(recursive: true));
+    final repo = SettingsRepository(dir, dir);
+    await repo.file('config.json').writeAsString(
+        '{"channels":["test"],"enabled":true,"volume":42,"filteredUsernames":["TEST"]}');
+    await repo.file('config_youtube.json').writeAsString(
+        '{"youtubeVideoId":"12345678901","volume":15,"ignoreUrls":false,"filteredUsernames":["abc"],"isWhitelistingFilter":true}');
+    await repo.load();
+    final s = AppSettings.fromJson(await repo.primary.readAsString());
+    config.update(s);
+    expect(s.get(Settings.volume), 42);
+    expect(s.get(Settings.ignoreUrls), Settings.ignoreUrls.fallback);
+    expect(s.toJson(), isNot(contains('12345678901')));
+    expect(s.get(Settings.youtubeUsers), isEmpty);
+    expect(s.get(Settings.legacyIds), isEmpty);
+    expect(s.get(Settings.youtubeWhitelist), false);
     expect(s.get(Settings.twitchWasRunning), true);
     expect(s.get(Settings.youtubeConfigured), true);
     expect(
@@ -146,14 +161,26 @@ void main() {
         false);
     final filter = UserFilterMiddleware(config: config);
     expect(await filter.process(chat(tw, 'AbC')), isNull);
-    expect(await filter.process(chat(yt, 'AbC')), isNotNull);
-    config.editUser(yt, previous: 'abc', value: 'AbC');
-    expect(await filter.process(chat(yt, 'abc')), isNull);
-    expect(await filter.process(chat(yt, 'AbC')), isNotNull);
     manager.resume();
     expect(chats.keys, [tw]);
     manager.stop(tw);
     expect(config.get(Settings.twitchWasRunning), false);
+  });
+
+  test('YouTube-only migration preserves settings and legacy filter matching',
+      () async {
+    config.update(AppSettings.migrate(null, {
+      'volume': 15,
+      'filteredUsernames': ['abc'],
+      'isWhitelistingFilter': true
+    }));
+    expect(config.get(Settings.volume), 15);
+    expect(config.get(Settings.youtubeWhitelist), true);
+    final filter = UserFilterMiddleware(config: config);
+    expect(await filter.process(chat(yt, 'AbC')), isNotNull);
+    config.editUser(yt, previous: 'abc', value: 'AbC');
+    expect(await filter.process(chat(yt, 'abc')), isNull);
+    expect(await filter.process(chat(yt, 'AbC')), isNotNull);
   });
 
   test('rule edits use stable IDs and survive export', () {
@@ -185,25 +212,101 @@ void main() {
     manager.resume();
     expect(chats, isEmpty);
     expect(config.get(Settings.youtubeConfigured), true);
+    expect(config.repository.current.toJson(), isNot(contains('12345678901')));
   });
 
-  testWidgets(
-      'preferences do not restart connections and video memory is optional',
+  testWidgets('stopped Twitch saves a valid channel only on Start or Enter',
+      (tester) async {
+    manager.start(tw, 'alice');
+    manager.stop(tw);
+    await tester.pumpWidget(app(const MainControl()));
+    final field = find.byType(TextField);
+    expect(tester.widget<TextField>(field).controller!.text, 'alice');
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    expect(find.text('Remove source'), findsOneWidget);
+    expect(find.text('Edit channel'), findsNothing);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    await tester.enterText(field, 'bad name');
+    await tester.tap(find.text('Start'));
+    await tester.pump();
+    expect(find.text('Enter a valid Twitch username.'), findsOneWidget);
+    expect(manager[tw].running, false);
+    await tester.enterText(field, ' Bob_1 ');
+    expect(config.get(Settings.channel), 'alice');
+    expect(config.get(Settings.twitchWasRunning), false);
+    await tester.tap(find.text('Start'));
+    await tester.pump();
+    expect(config.get(Settings.channel), 'bob_1');
+    chats[tw]!.connected();
+    await tester.pump();
+    await tester.tap(find.text('Stop'));
+    await tester.pump();
+    expect(tester.widget<TextField>(field).controller!.text, 'bob_1');
+    await tester.enterText(field, 'Charlie');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(config.get(Settings.channel), 'charlie');
+    expect(config.get(Settings.twitchWasRunning), true);
+    final saved = config.repository.current.toJson();
+    manager.stop(tw);
+    config.update(AppSettings.fromJson(saved));
+    manager.resume();
+    expect(manager[tw].target, 'charlie');
+    expect(manager[tw].running, true);
+    manager.stop(tw);
+  });
+
+  testWidgets('direct YouTube video IDs are never saved or prefilled',
       (tester) async {
     manager.start(yt, '12345678901');
     final attempt = chats[yt]!;
     attempt.connected();
     Settings.volume.set(config, 42);
     Settings.ignoreUrls.set(config, false);
-    expect(config.get(Settings.lastVideo), isEmpty);
+    expect(config.repository.current.toJson(), isNot(contains('12345678901')));
     expect(chats[yt], same(attempt));
     expect(attempt.closed, false);
-    Settings.rememberLastVideo.set(config, true);
+    manager.stop(yt);
+    await tester.pumpWidget(app(const MainControl()));
+    Future<void> checkEmptyVideo() async {
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use video ID'));
+      await tester.pumpAndSettle();
+      expect(
+          tester.widget<TextFormField>(find.byType(TextFormField)).initialValue,
+          isEmpty);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+    }
+
+    await checkEmptyVideo();
     manager.start(yt, 'abcdefghijk');
-    expect(config.get(Settings.lastVideo), 'abcdefghijk');
-    Settings.rememberLastVideo.set(config, false);
-    expect(config.get(Settings.lastVideo), isEmpty);
+    expect(config.repository.current.toJson(), isNot(contains('abcdefghijk')));
+    await tester.pump();
     manager.stopAll();
+    await tester.pump();
+    await checkEmptyVideo();
+    final saved = config.repository.current.toJson();
+    await tester.pumpWidget(const SizedBox.shrink());
+    chats.clear();
+    config.update(AppSettings.fromJson(saved));
+    manager.resume();
+    await tester.pumpWidget(app(const MainControl()));
+    await checkEmptyVideo();
+    expect(chats, isEmpty);
+    manager.stop(yt, remove: true);
+    expect(config.get(Settings.youtubeConfigured), false);
+  });
+
+  test('previously saved video IDs are dropped without losing the channel', () {
+    final old = AppSettings.fromJson(
+        '{"schemaVersion":2,"sources":{"youtube":{"channel":"@Alice"}},"session":{"lastVideo":"12345678901"}}');
+    expect(old.get(Settings.youtubeChannel), '@Alice');
+    expect(old.toJson(), isNot(contains('lastVideo')));
+    expect(old.toJson(), isNot(contains('12345678901')));
   });
 
   test('backup recovery and future schema protection', () async {
@@ -247,6 +350,127 @@ void main() {
     expect(speech.played, isEmpty);
   });
 
+  test('previous platform and resume preferences are ignored', () {
+    config.update(AppSettings.fromJson(
+        '{"schemaVersion":2,"speech":{"announce":"always"},"sources":{"twitch":{"configured":true,"channel":"test","resumeOnLaunch":false}},"session":{"twitchWasRunning":true}}'));
+    manager.resume();
+    expect(chats.keys, [tw]);
+    expect(config.repository.current.toJson(), isNot(contains('announce')));
+    expect(
+        config.repository.current.toJson(), isNot(contains('resumeOnLaunch')));
+    manager.stop(tw);
+  });
+
+  Widget filterScreen() => MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: config),
+            ChangeNotifierProvider.value(value: manager),
+          ],
+          child: MaterialApp(
+            theme: ThemeData(extensions: const [CustomColors.light]),
+            home: const Scaffold(
+                body: SizedBox(
+                    width: 600,
+                    child: Wrap(
+                        runSpacing: 24,
+                        children: [Text('User Filter'), UserFilterContent()]))),
+          ));
+
+  testWidgets(
+      'user filter opens on the only connected platform and respects manual selection',
+      (tester) async {
+    Settings.twitchConfigured.set(config, true);
+    manager.start(yt, '12345678901');
+    chats[yt]!.connected();
+    await tester.pumpWidget(filterScreen());
+    SegmentedButton<MessageSource> selector() =>
+        tester.widget(find.byType(SegmentedButton<MessageSource>));
+    Color? highlight() =>
+        selector().style!.backgroundColor!.resolve({WidgetState.selected});
+    expect(selector().selected, {yt});
+    expect(selector().showSelectedIcon, false);
+    expect(highlight(), const Color(0xFFCC0000));
+    await tester.tap(find.text('Twitch'));
+    await tester.pumpAndSettle();
+    expect(selector().selected, {tw});
+    expect(highlight(), const Color(0xFF772CE8));
+    config.editUser(tw, value: 'alice');
+    await tester.pumpAndSettle();
+    expect(selector().selected, {tw});
+  });
+
+  testWidgets('YouTube-only setup opens its filter before starting a stream',
+      (tester) async {
+    Settings.youtubeConfigured.set(config, true);
+    config.editUser(yt, value: 'UCExample');
+    await tester.pumpWidget(filterScreen());
+    expect(find.text('UCExample'), findsOneWidget);
+  });
+
+  testWidgets('platform selector sits below the title and switches user lists',
+      (tester) async {
+    config.editUser(tw, value: 'alice');
+    config.editUser(yt, value: 'UCExample');
+    await tester.pumpWidget(filterScreen());
+    expect(tester.getTopLeft(find.text('Twitch')).dy,
+        greaterThan(tester.getBottomLeft(find.text('User Filter')).dy));
+    expect(find.text('alice'), findsOneWidget);
+    final selectorPosition = tester.getCenter(find.text('YouTube'));
+    await tester.tap(find.text('YouTube'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    final entering = tester.getTopLeft(find.text('UCExample'));
+    expect(tester.getCenter(find.text('YouTube')), selectorPosition);
+    await tester.pumpAndSettle();
+    expect(
+        entering.dx, greaterThan(tester.getTopLeft(find.text('UCExample')).dx));
+    expect(find.text('UCExample'), findsOneWidget);
+    await tester.tap(find.text('Twitch'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    final returning = tester.getTopLeft(find.text('alice'));
+    await tester.pumpAndSettle();
+    expect(returning.dx, lessThan(tester.getTopLeft(find.text('alice')).dx));
+    expect(find.text('alice'), findsOneWidget);
+  });
+
+  testWidgets('dependent rows only animate their height', (tester) async {
+    Settings.readUsername.set(config, false);
+    await tester.pumpWidget(app(const UsernameConfig()));
+    final animation = find.descendant(
+        of: find.byType(ReadEmptyNameSetting),
+        matching: find.byType(AnimatedSize));
+    final closed = tester.getRect(animation);
+    Settings.readUsername.set(config, true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    final during = tester.getRect(animation);
+    await tester.pumpAndSettle();
+    final open = tester.getRect(animation);
+    expect(closed.width, open.width);
+    expect(during.width, open.width);
+    expect(during.left, open.left);
+    expect(during.height, greaterThan(0));
+    expect(during.height, lessThan(open.height));
+  });
+
+  testWidgets('settings dividers follow the visible rows', (tester) async {
+    await tester.pumpWidget(app(
+        const Column(children: [MessageCleanUpConfig(), UsernameConfig()])));
+    await tester.pumpAndSettle();
+    expect(find.byType(Divider), findsNWidgets(4));
+    expect(find.text('Announce platform'), findsNothing);
+    Settings.ignoreEmotes.set(config, false);
+    Settings.readUsername.set(config, false);
+    await tester.pumpAndSettle();
+    expect(find.byType(Divider), findsNWidgets(2));
+    expect(
+        tester
+            .widgetList<Divider>(find.byType(Divider))
+            .every((d) => d.indent == 50),
+        isTrue);
+  });
+
   testWidgets('an independent switch updates its other instance',
       (tester) async {
     await tester.pumpWidget(app(const Column(children: [
@@ -264,29 +488,129 @@ void main() {
     expect(config.get(Settings.ignoreBttvEmotes), true);
   });
 
+  testWidgets('cards use current metadata only and restore the input on stop',
+      (tester) async {
+    manager.start(tw, 'alice');
+    manager.start(yt, '12345678901');
+    final old = chats[yt]!;
+    chats[tw]!.connected();
+    old.connected();
+    await tester.pumpWidget(app(const MainControl()));
+    expect(find.text('12345678901'), findsOneWidget);
+    chats[tw]!.onMetadata!((channel: 'alice', isLive: false, title: null));
+    await tester.pump();
+    expect(find.text('Stream offline'), findsOneWidget);
+    expect(find.text('Connected'), findsNWidgets(2));
+    final title = 'Live stream title ' * 16;
+    old.onMetadata!((isLive: true, channel: 'Video channel', title: title));
+    chats[tw]!
+        .onMetadata!((isLive: true, channel: 'alice', title: 'Twitch title'));
+    await tester.pump();
+    expect(find.text('Stream offline'), findsNothing);
+    expect(find.text('Video channel'), findsOneWidget);
+    expect(find.byTooltip(title), findsOneWidget);
+    expect(
+        tester.widget<Text>(find.text(title)).overflow, TextOverflow.ellipsis);
+    expect(find.text('Twitch title'), findsOneWidget);
+    manager.start(yt, 'abcdefghijk');
+    chats[yt]!.connected();
+    old.onMetadata!((isLive: true, channel: 'Stale', title: 'Old title'));
+    await tester.pump();
+    expect(find.text('abcdefghijk'), findsOneWidget);
+    expect(find.text('Stale'), findsNothing);
+    chats[yt]!.onMetadata!((isLive: true, channel: 'New', title: 'Current'));
+    manager.stop(yt);
+    await tester.pump();
+    expect(config.repository.current.toJson(), isNot(contains('abcdefghijk')));
+    expect(find.text('@handle or channel URL'), findsOneWidget);
+    expect(find.text('Twitch title'), findsOneWidget);
+    manager.stopAll();
+  });
+
+  testWidgets(
+      'channel wait can be cancelled, resumed and retried only for the resolved video',
+      (tester) async {
+    manager.start(yt, '12345678901');
+    manager.stop(yt);
+    await tester.pumpWidget(app(const MainControl()));
+    await tester.enterText(
+        find.byType(TextField), 'https://youtube.com/@Alice/live');
+    await tester.tap(find.text('Start'));
+    await tester.pump();
+    expect(find.text('@Alice'), findsOneWidget);
+    chats[yt]!
+        .onMetadata!((channel: 'Alice Music', isLive: false, title: null));
+    await tester.pump();
+    expect(find.text('Alice Music'), findsOneWidget);
+    expect(find.text('Waiting for stream'), findsOneWidget);
+    expect(config.get(Settings.youtubeChannel), '@Alice');
+    expect(config.repository.current.toJson(), isNot(contains('12345678901')));
+    final saved = config.repository.current.toJson();
+    final first = chats[yt]!;
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    expect(first.closed, true);
+    expect(config.get(Settings.youtubeWasRunning), false);
+    config.update(AppSettings.fromJson(saved));
+    manager.resume();
+    expect(manager[yt].status, SourceStatus.waiting);
+    chats[yt]!.onVideoResolved!('abcdefghijk');
+    chats[yt]!.connected();
+    chats[yt]!.failed('Network');
+    await tester.pump(const Duration(seconds: 2));
+    expect(chats[yt]!.target, 'abcdefghijk');
+    chats[yt]!.failed('Stream ended.', ended: true);
+    await tester.pump();
+    expect(config.get(Settings.youtubeWasRunning), false);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '@Alice');
+    manager.start(yt, '12345678901');
+    expect(config.get(Settings.youtubeWasRunning), false);
+    expect(config.get(Settings.youtubeChannel), '@Alice');
+    manager.stop(yt);
+  });
+
   testWidgets('first launch, manual YouTube start and partial failure',
       (tester) async {
     await tester.pumpWidget(app(const MainControl()));
     expect(find.text('Connect your chat'), findsOneWidget);
+    expect(find.textContaining('Choose a platform'), findsNothing);
+    await tester.tap(find.text('Twitch'));
+    await tester.pumpAndSettle();
+    expect(find.text('Channel name'), findsOneWidget);
+    expect(find.textContaining('reconnect'), findsNothing);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('YouTube'));
+    await tester.pumpAndSettle();
+    expect(find.text('@handle or channel URL'), findsOneWidget);
+    await tester.tap(find.byType(PopupMenuButton<bool>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use video ID'));
     await tester.pumpAndSettle();
     await tester.enterText(
         find.byType(TextFormField), 'https://youtu.be/12345678901');
     await tester.tap(find.text('Connect'));
     await tester.pumpAndSettle();
     expect(manager[yt].target, '12345678901');
+    expect(find.text('StreamKit Chat Reader'), findsOneWidget);
     chats[yt]!.connected();
     manager.start(tw, 'test');
     chats[tw]!.connected();
     await tester.pumpAndSettle();
-    expect(find.text('Stop all'), findsOneWidget);
+    expect(find.text('Stop all'), findsNothing);
+    expect(find.text('Stop'), findsNWidgets(2));
     chats[yt]!.failed('No chat', terminal: true);
     await tester.pumpAndSettle();
     expect(find.text('Retry'), findsOneWidget);
     expect(find.text('Connected'), findsOneWidget);
     manager.stopAll();
     await tester.pumpAndSettle();
-    expect(find.text('Paste video URL or ID'), findsOneWidget);
+    expect(find.text('@handle or channel URL'), findsOneWidget);
+    final buttons = tester
+        .widgetList<FilledButton>(find.widgetWithText(FilledButton, 'Start'));
+    expect(buttons.map((b) => b.style?.backgroundColor?.resolve({})),
+        [const Color(0xFF7228D9), const Color(0xFFC01F30)]);
     manager.stop(tw, remove: true);
     manager.stop(yt, remove: true);
     await tester.pumpAndSettle();

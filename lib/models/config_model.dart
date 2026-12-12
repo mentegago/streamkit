@@ -75,11 +75,7 @@ class Config extends ChangeNotifier {
 extension WriteSetting<T> on SettingKey<T> {
   void set(Config config, T value, {bool immediate = false}) {
     if (const DeepCollectionEquality().equals(config.get(this), value)) return;
-    var next = put(config.repository.current, value);
-    if (this == Settings.rememberLastVideo && value == false) {
-      next = Settings.lastVideo.put(next, '');
-    }
-    config.update(next, immediate: immediate);
+    config.update(put(config.repository.current, value), immediate: immediate);
   }
 }
 

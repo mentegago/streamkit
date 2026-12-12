@@ -1,8 +1,10 @@
+import '../../models/stream_metadata.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../../models/config_model.dart';
 import '../../models/messages/chat_message.dart';
 import '../../models/enums/message_source.dart';
+import '../../utils/youtube_util.dart';
 import 'source_service.dart';
 import 'twitch_chat_source.dart';
 import 'youtube_chat_source.dart';
@@ -16,11 +18,14 @@ extension PlatformName on MessageSource {
 class Connection {
   SourceService? _attempt;
   Timer? _timer;
+  StreamMetadata? metadata;
   String target = '';
+  String? _resolvedVideo;
   String detail = '';
   SourceStatus status = SourceStatus.idle;
   int _retry = 0;
   bool get running => [
+        SourceStatus.waiting,
         SourceStatus.connected,
         SourceStatus.connecting,
         SourceStatus.reconnecting
@@ -29,6 +34,7 @@ class Connection {
     _timer?.cancel();
     final old = _attempt;
     _attempt = null;
+    metadata = null;
     old?.close();
   }
 }
@@ -48,13 +54,18 @@ class SourceManager extends ChangeNotifier {
 
   void resume() {
     if (config.get(Settings.twitchConfigured) &&
-        config.get(Settings.resumeOnLaunch) &&
         config.get(Settings.twitchWasRunning) &&
         RegExp(r'^[a-zA-Z0-9_]{1,25}$')
             .hasMatch(config.get(Settings.channel))) {
       start(MessageSource.twitch, config.get(Settings.channel));
     } else {
       Settings.twitchWasRunning.set(config, false, immediate: true);
+    }
+    final channel = config.get(Settings.youtubeChannel).youtubeChannel;
+    if (config.get(Settings.youtubeConfigured) &&
+        config.get(Settings.youtubeWasRunning) &&
+        channel != null) {
+      start(MessageSource.youtube, channel);
     }
   }
 
@@ -63,14 +74,16 @@ class SourceManager extends ChangeNotifier {
     s._close();
     clearPending(p);
     s.target = target;
+    s._resolvedVideo = null;
     s._retry = 0;
     var next = Settings.configured(p).put(config.repository.current, true);
     if (p == MessageSource.twitch) {
       next = Settings.channel.put(next, target);
       next = Settings.twitchWasRunning.put(next, true);
     } else {
-      next = Settings.lastVideo
-          .put(next, config.get(Settings.rememberLastVideo) ? target : '');
+      final channel = target.youtubeChannel;
+      next = Settings.youtubeWasRunning.put(next, channel != null);
+      if (channel != null) next = Settings.youtubeChannel.put(next, channel);
     }
     config.update(next, immediate: true);
     _connect(p);
@@ -80,7 +93,9 @@ class SourceManager extends ChangeNotifier {
     final s = this[p];
     final attempt = create(p);
     s._attempt = attempt;
-    s.status = SourceStatus.connecting;
+    final target = s._resolvedVideo ?? s.target;
+    final waiting = p == MessageSource.youtube && target.youtubeChannel != null;
+    s.status = waiting ? SourceStatus.waiting : SourceStatus.connecting;
     s.detail = '';
     notifyListeners();
     bool current() => identical(s._attempt, attempt);
@@ -91,6 +106,14 @@ class SourceManager extends ChangeNotifier {
       s.status = SourceStatus.connected;
       notifyListeners();
     };
+    attempt.onMetadata = (metadata) {
+      if (!current() || s.metadata == metadata) return;
+      s.metadata = metadata;
+      if (s.status == SourceStatus.connected ||
+          s.status == SourceStatus.waiting) {
+        notifyListeners();
+      }
+    };
     attempt.message = (m) {
       if (current() && s.status == SourceStatus.connected) onMessage(m);
     };
@@ -99,11 +122,15 @@ class SourceManager extends ChangeNotifier {
       if (!current()) return;
       s._close();
       s.detail = reason;
-      if (terminal || ended || (ambiguous && s._retry >= 3)) {
+      if (waiting && s._resolvedVideo == null ||
+          terminal ||
+          ended ||
+          (ambiguous && s._retry >= 3)) {
         s.status = ended ? SourceStatus.ended : SourceStatus.failed;
-        if (p == MessageSource.twitch) {
-          Settings.twitchWasRunning.set(config, false, immediate: true);
-        }
+        final running = p == MessageSource.twitch
+            ? Settings.twitchWasRunning
+            : Settings.youtubeWasRunning;
+        running.set(config, false, immediate: true);
       } else {
         const delays = [2, 5, 10, 20, 30];
         final seconds = delays[s._retry.clamp(0, delays.length - 1)];
@@ -114,10 +141,27 @@ class SourceManager extends ChangeNotifier {
       }
       notifyListeners();
     };
-    s._timer = Timer(const Duration(seconds: 20),
-        () => attempt.failed('Connection timed out.'));
+    void armConnectionTimeout() {
+      s._timer?.cancel();
+      s._timer = Timer(const Duration(seconds: 20),
+          () => attempt.failed('Connection timed out.'));
+    }
+
+    if (waiting) {
+      attempt.onVideoResolved = (id) {
+        if (!current()) return;
+        // Reconnect to this broadcast only. Never restart channel discovery.
+        s._resolvedVideo = id;
+        s.metadata = null;
+        s.status = SourceStatus.connecting;
+        armConnectionTimeout();
+        notifyListeners();
+      };
+    } else {
+      armConnectionTimeout();
+    }
     try {
-      attempt.connect(s.target);
+      attempt.connect(target);
     } catch (_) {
       attempt.failed('Could not connect.');
     }
@@ -129,14 +173,19 @@ class SourceManager extends ChangeNotifier {
     clearPending(p);
     s.status = SourceStatus.idle;
     s.detail = '';
-    s.target = '';
     var next = config.repository.current;
     if (p == MessageSource.twitch) {
       next = Settings.twitchWasRunning.put(next, false);
+    } else {
+      next = Settings.youtubeWasRunning.put(next, false);
     }
+    s._resolvedVideo = null;
+    s.target = '';
     if (remove) {
       next = Settings.configured(p).put(next, false);
-      next = (p == MessageSource.twitch ? Settings.channel : Settings.lastVideo)
+      next = (p == MessageSource.twitch
+              ? Settings.channel
+              : Settings.youtubeChannel)
           .put(next, '');
     }
     if (next != config.repository.current) config.update(next, immediate: true);

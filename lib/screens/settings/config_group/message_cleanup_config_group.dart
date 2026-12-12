@@ -10,7 +10,9 @@ class MessageCleanUpConfig extends StatelessWidget {
       const ConfigContainer(title: 'Message Clean-up', children: [
         RemoveEmotesSetting(),
         RemoveBttvEmotesSetting(),
+        Divider(height: 1, indent: 50),
         RemoveUrlsSetting(),
+        Divider(height: 1, indent: 50),
         _FindAndReplaceConfig()
       ]);
 }

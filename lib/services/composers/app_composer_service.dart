@@ -1,4 +1,3 @@
-import '../../models/config_model.dart';
 import '../../models/enums/message_source.dart';
 import '../../models/messages/chat_message.dart';
 import '../../models/messages/message.dart';
@@ -57,9 +56,6 @@ class AppComposerService {
       _discard(_pending.first);
       _play();
     }
-    final mode = sources.config.get(Settings.announce);
-    final announce = mode == Announcement.always ||
-        (mode == Announcement.multiple && sources.connectedCount > 1);
     try {
       Message? message = incoming;
       for (final middleware in middlewares) {
@@ -68,11 +64,6 @@ class AppComposerService {
         message = await middleware.process(message).timeout(timeout);
       }
       if (!_pending.contains(slot) || message == null) return;
-      if (announce && message is ChatMessage) {
-        message = message.copyWith(
-            suggestedSpeechMessage:
-                '${incoming.source.label}, ${message.suggestedSpeechMessage}');
-      }
       final future = outputService.prepareMessage(message);
       final audio = await future.timeout(timeout, onTimeout: () {
         future.then(outputService.cancelPreparedMessage, onError: (_) {});
