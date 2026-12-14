@@ -16,6 +16,7 @@ If you're a streamer and need support for another language, please also submit i
 Install the Windows installer from [Releases](https://github.com/mentegago/streamkit/releases/latest). Choose Twitch or YouTube, then add the other source whenever you need it.
 
 - Enter a Twitch channel name. Twitch resumes on launch if it was running at exit.
+- Open Chat View with the bottom-left chat icon to read the latest 10,000 messages across both platforms. Scroll up to pause live scrolling. Click the new-message count or scroll to the bottom to catch up.
 - Enter a YouTube @handle or channel URL. StreamKit looks for a live stream for up to 15 minutes and resumes the channel on launch if it was active at exit. When a stream ends, press Start to look again.
 - To connect to a specific stream, open the YouTube three-dot menu and choose **Use video ID**. Paste a video URL or ID. The video ID is used only for that connection.
 - Stop clears that source’s waiting messages. Remove source also hides its card and keeps its filters. A message already playing finishes normally.

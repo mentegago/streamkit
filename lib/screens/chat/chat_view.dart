@@ -103,8 +103,15 @@ class _ChatFeed extends HookWidget {
     final history = context.watch<ChatHistory>();
     final colors = Theme.of(context).colorScheme;
     final away = useListenableSelector(
-        scroll, () => scroll.hasClients && scroll.offset > 80);
-    final count = history.count(filter);
+        scroll, () => scroll.hasClients && scroll.offset > 0);
+    final paused = useMemoized(
+      () => away ? history.snapshot(filter) : null,
+      [history, filter, away],
+    );
+    final total = history.count(filter);
+    final frozen = paused?.length ?? 0;
+    final count = frozen > 0 ? frozen : total;
+    final unread = total - count;
     if (count == 0) {
       return Center(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -122,7 +129,9 @@ class _ChatFeed extends HookWidget {
         padding: const EdgeInsets.symmetric(vertical: 8),
         itemCount: count,
         itemBuilder: (context, index) {
-          final message = history.newestAt(filter, index);
+          final message = frozen > 0
+              ? paused!.newestAt(index)
+              : history.newestAt(filter, index);
           return _ChatRow(key: ObjectKey(message), message: message);
         },
       )),
@@ -137,7 +146,11 @@ class _ChatFeed extends HookWidget {
                   duration: const Duration(milliseconds: 220),
                   curve: Curves.easeOut),
               icon: const Icon(Icons.arrow_downward_rounded, size: 17),
-              label: const Text('Jump to latest'),
+              label: Text(switch (unread) {
+                0 => 'Jump to latest',
+                1 => '1 new message',
+                _ => '$unread new messages',
+              }),
             ))),
     ]);
   }
