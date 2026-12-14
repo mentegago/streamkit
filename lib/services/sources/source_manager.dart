@@ -1,4 +1,6 @@
 import '../../models/stream_metadata.dart';
+import '../../models/chat_history.dart';
+import '../../models/better_ttv_catalog.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../../models/config_model.dart';
@@ -40,6 +42,8 @@ class Connection {
 }
 
 class SourceManager extends ChangeNotifier {
+  final history = ChatHistory();
+  final betterTtv = BetterTtvCatalog();
   final Config config;
   final SourceService Function(MessageSource) create;
   final _sessions = {for (final p in platforms) p: Connection()};
@@ -70,6 +74,11 @@ class SourceManager extends ChangeNotifier {
   }
 
   void start(MessageSource p, String target) {
+    // Keep the completed session readable until the next one starts.
+    if (!_sessions.values.any((s) => s.running)) {
+      history.clear();
+      betterTtv.clear();
+    }
     final s = this[p];
     s._close();
     clearPending(p);
@@ -114,8 +123,13 @@ class SourceManager extends ChangeNotifier {
         notifyListeners();
       }
     };
+    attempt.onEmoteImages = (roomId, images) {
+      if (current()) betterTtv.update(roomId, images);
+    };
     attempt.message = (m) {
-      if (current() && s.status == SourceStatus.connected) onMessage(m);
+      if (!current() || s.status != SourceStatus.connected) return;
+      history.add(m);
+      onMessage(m);
     };
     attempt.failed =
         (reason, {terminal = false, ambiguous = false, ended = false}) {
@@ -201,6 +215,8 @@ class SourceManager extends ChangeNotifier {
 
   @override
   void dispose() {
+    history.dispose();
+    betterTtv.dispose();
     for (final s in _sessions.values) {
       s._close();
     }

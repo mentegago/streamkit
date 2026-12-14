@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:provider/provider.dart';
 import 'package:streamkit_tts/models/config_model.dart';
+import 'package:streamkit_tts/screens/chat/chat_window.dart';
 
 class Footer extends StatelessWidget {
   const Footer({super.key});
@@ -10,6 +11,7 @@ class Footer extends StatelessWidget {
   Widget build(BuildContext context) {
     return Stack(
       children: [
+        const Positioned(left: 0, bottom: 0, child: ChatWindowButton()),
         // Settings button (centered horizontally)
         Align(
           alignment: Alignment.bottomCenter,

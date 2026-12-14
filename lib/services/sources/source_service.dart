@@ -16,6 +16,7 @@ abstract class SourceService {
   late void Function() connected;
   void Function(String videoId)? onVideoResolved;
   void Function(StreamMetadata)? onMetadata;
+  void Function(String? roomId, Map<String, String> images)? onEmoteImages;
   late void Function(ChatMessage) message;
   late void Function(String reason, {bool terminal, bool ambiguous, bool ended})
       failed;

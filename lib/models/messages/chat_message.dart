@@ -5,10 +5,14 @@ import 'package:streamkit_tts/models/messages/message.dart';
 class EmotePosition {
   final int startPosition;
   final int endPosition;
+  final String? imageUrl;
+  final String? unicode;
 
   EmotePosition({
     required this.startPosition,
     required this.endPosition,
+    this.imageUrl,
+    this.unicode,
   });
 }
 
@@ -16,6 +20,8 @@ class ChatMessage extends Message {
   final MessageSource source;
   final DateTime sentAt;
   final String rawMessage;
+  final String? avatarUrl;
+  final String? roomId;
   final List<EmotePosition> emotePositions;
   final List<String> emoteList;
 
@@ -29,6 +35,8 @@ class ChatMessage extends Message {
     super.language,
     super.isSuggestedSpeechMessageFinalized = false,
     required this.rawMessage,
+    this.avatarUrl,
+    this.roomId,
     this.emotePositions = const [],
     this.emoteList = const [],
   });
@@ -56,6 +64,8 @@ class ChatMessage extends Message {
       isSuggestedSpeechMessageFinalized: isSuggestedSpeechMessageFinalized ??
           this.isSuggestedSpeechMessageFinalized,
       rawMessage: rawMessage ?? this.rawMessage,
+      avatarUrl: avatarUrl,
+      roomId: roomId,
       emotePositions: emotePositions ?? this.emotePositions,
       emoteList: emoteList ?? this.emoteList,
     );
