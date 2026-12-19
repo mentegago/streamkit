@@ -97,13 +97,42 @@ class TwitchMetadataRepository {
     return text.split(RegExp(r' +'));
   }
 
-  Future<List<String>> globalEmotes() async {
+  Future<Map<String, String>> channelImages(String roomId) async {
+    if (!RegExp(r'^\d+$').hasMatch(roomId)) return const {};
+    final body = await _get(
+        Uri.https('api.betterttv.net', '/3/cached/users/twitch/$roomId'));
+    if (body == null) return const {};
+    try {
+      final data = jsonDecode(body);
+      if (data is! Map) return const {};
+      return {
+        ..._images(data['sharedEmotes']),
+        ..._images(data['channelEmotes']),
+      };
+    } on FormatException {
+      return const {};
+    }
+  }
+
+  static Map<String, String> _images(dynamic entries) {
+    if (entries is! List) return const {};
+    return {
+      for (final entry in entries)
+        if (entry case {'id': String id, 'code': String code}
+            when code.isNotEmpty && RegExp(r'^[\w-]+$').hasMatch(id))
+          code: 'https://cdn.betterttv.net/emote/$id/2x',
+    };
+  }
+
+  Future<List<String>> globalEmotes(
+      {void Function(Map<String, String>)? onImages}) async {
     final body =
         await _get(Uri.https('api.betterttv.net', '/3/cached/emotes/global'));
     if (body == null) return const [];
     try {
       final data = jsonDecode(body);
       if (data is! List) return const [];
+      onImages?.call(_images(data));
       return [
         for (final entry in data)
           if (entry case {'modifier': false, 'code': String code}

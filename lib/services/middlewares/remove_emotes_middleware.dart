@@ -23,16 +23,21 @@ class RemoveEmotesMiddleware implements Middleware {
         ? message.emoteList
         : <String>[];
 
+    // Twitch speech is trimmed, but emote offsets refer to the original chat.
+    final offset = message.source == MessageSource.twitch
+        ? message.rawMessage.length - message.rawMessage.trimLeft().length
+        : 0;
     final emotelessMessage = message.emotePositions
         .sorted((a, b) => b.startPosition - a.startPosition)
         .fold(
       message.suggestedSpeechMessage,
       (message, emotePosition) {
-        if (emotePosition.startPosition > message.length) return message;
+        final start = emotePosition.startPosition - offset;
+        if (start < 0 || start > message.length) return message;
 
         return message.replaceRange(
-          emotePosition.startPosition,
-          min(emotePosition.endPosition + 1, message.length),
+          start,
+          min(emotePosition.endPosition + 1 - offset, message.length),
           '',
         );
       },

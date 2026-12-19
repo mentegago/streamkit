@@ -4,6 +4,7 @@ import 'package:path_provider/path_provider.dart';
 import 'dart:ui' show AppExitResponse;
 import 'services/settings_repository.dart';
 import 'services/sources/source_manager.dart';
+import 'screens/chat/chat_window.dart';
 
 import 'dart:io';
 import 'package:bitsdojo_window/bitsdojo_window.dart';
@@ -45,6 +46,7 @@ import 'package:streamkit_tts/utils/theme_extensions.dart';
 bool trakteerFeatureFlag = false;
 
 void main() async {
+  enableChatWindowing();
   WidgetsFlutterBinding.ensureInitialized();
 
   final externalConfigUtil = ExternalConfig();
@@ -104,6 +106,8 @@ void main() async {
       providers: [
         ChangeNotifierProvider.value(value: config),
         ChangeNotifierProvider.value(value: sources),
+        ChangeNotifierProvider.value(value: sources.history),
+        ChangeNotifierProvider.value(value: sources.betterTtv),
         ChangeNotifierProvider(create: (_) => versionCheckService),
         Provider(create: (_) => serverService),
       ],
