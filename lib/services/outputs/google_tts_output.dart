@@ -1,4 +1,5 @@
 import 'package:uuid/uuid.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 import 'dart:io';
 import 'dart:math';
@@ -18,18 +19,25 @@ class GoogleTtsOutputPreparedMessage extends PreparedMessage {
 }
 
 class GoogleTtsOutput implements OutputService {
-  final AudioPlayer _audioPlayer = AudioPlayer();
+  // On Windows the initial session activation can lose the first play
+  // request after the native player has already reported ready.
+  final AudioPlayer _audioPlayer = AudioPlayer(
+    handleAudioSessionActivation: !Platform.isWindows,
+  );
+  late final Future<void> _warmUp;
   final _tempAudioDir = getTemporaryDirectory().then((dir) =>
       Directory(p.join(dir.path, 'StreamKit')).create(recursive: true));
 
   final _maxMessageLength = 120; // Important for Google TTS limit.
-  final _audioPlayTimeout = const Duration(seconds: 30); // In case audio hangs.
   final _audioPrepareTimeout = const Duration(seconds: 10);
 
   GoogleTtsOutput({required Config config}) {
     config
         .watch(Settings.volume)
         .listen((volume) => _audioPlayer.setVolume(volume / 100));
+    // Start the Windows MP3 decoder and audio device before chat arrives.
+    _warmUp =
+        Platform.isWindows ? warmUpAudio(_audioPlayer) : Future<void>.value();
   }
   @override
   Future<PreparedMessage> prepareMessage(Message message) async {
@@ -89,25 +97,8 @@ class GoogleTtsOutput implements OutputService {
         throw Exception('Audio file does not exist.');
       }
 
-      await _audioPlayer.stop();
-
-      // Set the audio source
-      await _audioPlayer.setFilePath(file.path);
-
-      // Play the audio
-      await _audioPlayer
-          .play()
-          .timeout(_audioPlayTimeout, onTimeout: _audioPlayer.stop);
-
-      // Wait until playback is complete
-      await _audioPlayer.processingStateStream
-          .firstWhere((state) =>
-              state == ProcessingState.completed ||
-              state == ProcessingState.idle)
-          .timeout(_audioPlayTimeout);
-
-      // Making sure that if audio player timed out, stop the audio.
-      await _audioPlayer.stop();
+      await _warmUp;
+      await playAudioFile(_audioPlayer, file.path);
 
       // Delete the audio file after playback
       await cancelPreparedMessage(preparedMessage);
@@ -125,4 +116,37 @@ class GoogleTtsOutput implements OutputService {
       await preparedMessage.audioFile.delete();
     } catch (_) {}
   }
+}
+
+@visibleForTesting
+Future<void> warmUpAudio(AudioPlayer player) async {
+  try {
+    await playAudioFile(player, 'assets/silence.mp3', warmUp: true);
+  } catch (_) {
+    // A missing device at launch must not prevent subsequent chat playback.
+  }
+}
+
+@visibleForTesting
+Future<void> playAudioFile(AudioPlayer player, String path,
+    {bool warmUp = false}) async {
+  final timeout = Duration(seconds: warmUp ? 5 : 30);
+
+  try {
+    final load = warmUp ? player.setAsset(path) : player.setFilePath(path);
+    await load.timeout(timeout);
+    // Windows can acknowledge loading while the native player is still idle.
+    final states = player.processingStateStream.timeout(timeout);
+    await states.firstWhere((state) => state == ProcessingState.ready);
+    await player.play().timeout(timeout);
+    // play() can return immediately. just_audio replays the latest state
+    // even when a short clip completed before play() returned.
+    await states.firstWhere((state) => state == ProcessingState.completed);
+    // Keep the initialized native player for the first real message.
+    if (warmUp) await player.pause();
+  } catch (_) {
+    await player.stop();
+    rethrow;
+  }
+  if (!warmUp) await player.stop();
 }
