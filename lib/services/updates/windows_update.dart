@@ -5,14 +5,16 @@ import 'package:path/path.dart' as p;
 import '../../app_version.dart';
 import 'release.dart';
 
-Future<void> downloadInstaller(http.Client client, Installer installer,
-    File file, void Function(double) progress) async {
+Future<void> downloadInstaller(
+  http.Client client,
+  Installer installer,
+  File file,
+  void Function(double) progress,
+) async {
   const timeout = Duration(seconds: 30);
-  final response =
-      await client.send(http.Request('GET', installer.url)).timeout(timeout);
+  final response = await client.send(http.Request('GET', installer.url)).timeout(timeout);
   if (response.statusCode != 200 ||
-      (response.contentLength != null &&
-          response.contentLength != installer.size)) {
+      (response.contentLength != null && response.contentLength != installer.size)) {
     throw const HttpException('Unexpected installer response');
   }
   final output = await file.open(mode: FileMode.writeOnly);
@@ -41,28 +43,24 @@ Future<void> downloadInstaller(http.Client client, Installer installer,
 
 Future<void> verifyInstaller(File file, Installer installer) async {
   if (await file.length() != installer.size ||
-      (await sha256.bind(file.openRead()).single).toString() !=
-          installer.digest) {
+      (await sha256.bind(file.openRead()).single).toString() != installer.digest) {
     throw const FormatException('Installer failed verification');
   }
 }
 
 /// Inno installs a versioned helper so it can replace the app while this
 /// helper is still waiting for Setup. Unpacked/dev builds use manual updates.
-final helper = File(p.join(p.dirname(Platform.resolvedExecutable),
-    'StreamKitUpdate-$appDisplayVersion.exe'));
+final helper = File(
+  p.join(p.dirname(Platform.resolvedExecutable), 'StreamKitUpdate-$appDisplayVersion.exe'),
+);
 
-Future<void> handoff(
-    File file, Installer installer, File marker, bool restart) async {
-  await Process.start(
-      helper.path,
-      [
-        '$pid',
-        file.path,
-        installer.digest,
-        '${installer.size}',
-        marker.path,
-        if (restart) 'restart',
-      ],
-      mode: ProcessStartMode.detached);
+Future<void> handoff(File file, Installer installer, File marker, bool restart) async {
+  await Process.start(helper.path, [
+    '$pid',
+    file.path,
+    installer.digest,
+    '${installer.size}',
+    marker.path,
+    if (restart) 'restart',
+  ], mode: ProcessStartMode.detached);
 }

@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
-import '../models/config_model.dart';
 import 'updates/release.dart';
 import 'updates/windows_update.dart';
 
@@ -20,38 +19,45 @@ enum UpdatePhase {
   verifying,
   ready,
   failed,
-  installing
+  installing,
 }
 
 class VersionCheckService extends ChangeNotifier {
   VersionCheckService(
-    this.config, {
+    this.directory, {
     this.clientFactory = http.Client.new,
     this.key = updateKey,
     this.launch = handoff,
     bool? installed,
   }) : installed = installed ?? (Platform.isWindows && helper.existsSync());
 
-  final Config config;
+  final Directory directory;
   final http.Client Function() clientFactory;
   final String key;
   final bool installed;
   final Future<void> Function(File, Installer, File, bool) launch;
-  File get _failedInstall => config.repository.file('update.pending');
-  Release? release;
-  UpdatePhase phase = UpdatePhase.idle;
-  double progress = 0;
-  bool dismissed = false;
+  File get _failedInstall => File(p.join(directory.path, 'update.pending'));
+  Release? _release;
+  UpdatePhase _phase = UpdatePhase.idle;
+  double _progress = 0;
+  bool _dismissed = false;
+
+  Release? get release => _release;
+  UpdatePhase get phase => _phase;
+  double get progress => _progress;
+  bool get dismissed => _dismissed;
   bool get busy => _client != null || phase == UpdatePhase.installing;
   bool get scheduled => phase == UpdatePhase.ready;
   http.Client? _client;
   File? _file;
+  Future<void> _cleanup = Future.value();
   Future<void>? _exit;
-  bool get _closing => _exit != null;
+  bool _disposed = false;
+  bool get _closing => _exit != null || _disposed;
 
   void _set(UpdatePhase value) {
-    phase = value;
-    notifyListeners();
+    _phase = value;
+    if (!_disposed) notifyListeners();
   }
 
   Future<void> start() async {
@@ -61,7 +67,7 @@ class VersionCheckService extends ChangeNotifier {
 
   Future<void> check() async {
     if (busy || _closing) return;
-    dismissed = false;
+    _dismissed = false;
     if (phase == UpdatePhase.ready) {
       notifyListeners();
       return;
@@ -70,17 +76,17 @@ class VersionCheckService extends ChangeNotifier {
     _set(UpdatePhase.checking);
     try {
       final response = await client
-          .get(Uri.parse(
-              'https://mentegago.github.io/streamkit-config/app.json'))
+          .get(Uri.parse('https://mentegago.github.io/streamkit-config/app.json'))
           .timeout(const Duration(seconds: 15));
       if (response.statusCode != 200) {
         throw const HttpException('Update check failed');
       }
       final next = await Release.parse(
-          jsonDecode(utf8.decode(response.bodyBytes))['windows'],
-          key: key);
-      if (_closing) return;
-      release = next;
+        jsonDecode(utf8.decode(response.bodyBytes))['windows'],
+        key: key,
+      );
+      if (_client != client || _closing) return;
+      _release = next;
       if (next == null) {
         _client = null;
         _set(UpdatePhase.unpublished);
@@ -89,18 +95,17 @@ class VersionCheckService extends ChangeNotifier {
       // A helper crash, declined UAC prompt or failed final check must never
       // cause an unattended retry on the next exit.
       final pending = await _failedInstall.exists();
-      final retry = pending &&
-          !next.current &&
-          await _failedInstall.readAsString() == '${next.build}';
+      final retry =
+          pending && !next.current && await _failedInstall.readAsString() == '${next.build}';
       if (pending && !retry) await _clearFailure();
-      if (_closing) return;
+      if (_client != client || _closing) return;
       _client = null;
       _set(retry ? UpdatePhase.failed : UpdatePhase.available);
     } catch (error) {
-      debugPrint('Update check failed: $error');
-      if (!_closing) {
+      if (!_closing && _client == client) {
+        debugPrint('Update check failed: $error');
         _client = null;
-        release = null;
+        _release = null;
         _set(UpdatePhase.offline);
       }
     } finally {
@@ -121,16 +126,17 @@ class VersionCheckService extends ChangeNotifier {
       return;
     }
     final client = _client = clientFactory();
-    progress = 0;
+    _progress = 0;
     _set(UpdatePhase.downloading);
     File? file;
+    var staged = false;
     try {
-      final directory = await config.repository.directory.createTemp('update-');
-      file = File(p.join(directory.path, 'Setup.exe'));
+      final staging = await directory.createTemp('update-');
+      file = File(p.join(staging.path, 'Setup.exe'));
       if (_client != client) return;
       await downloadInstaller(client, target.installer, file, (value) {
         if (_client != client) throw const HttpException('Cancelled');
-        progress = value;
+        _progress = value;
         notifyListeners();
       });
       if (_client != client) return;
@@ -138,6 +144,7 @@ class VersionCheckService extends ChangeNotifier {
       await verifyInstaller(file, target.installer);
       if (_client != client) return;
       _file = file;
+      staged = true;
       _client = null;
       _set(UpdatePhase.ready);
     } catch (error) {
@@ -148,7 +155,7 @@ class VersionCheckService extends ChangeNotifier {
       }
     } finally {
       client.close();
-      if (file != null && _file != file) await _discard(file);
+      if (file != null && !staged) await _discard(file);
     }
   }
 
@@ -167,8 +174,12 @@ class VersionCheckService extends ChangeNotifier {
     _client = null;
     final file = _file;
     _file = null;
-    if (file != null) unawaited(_discard(file));
-    if (release?.beta == true) unawaited(_clearFailure());
+    // An immediate exit must not race with the deletion of a staged installer.
+    _cleanup = Future.wait([
+      _cleanup,
+      if (file != null) _discard(file),
+      if (release?.beta == true) _clearFailure(),
+    ]);
     _set(UpdatePhase.available);
   }
 
@@ -181,7 +192,8 @@ class VersionCheckService extends ChangeNotifier {
   }
 
   void dismiss() {
-    dismissed = true;
+    if (_closing) return;
+    _dismissed = true;
     notifyListeners();
   }
 
@@ -192,7 +204,7 @@ class VersionCheckService extends ChangeNotifier {
   Future<void> _finishExit(bool restart) async {
     _client?.close();
     _client = null;
-    await config.repository.flush();
+    await _cleanup;
     final file = _file;
     if (file == null) return;
     _set(UpdatePhase.installing);
@@ -203,5 +215,13 @@ class VersionCheckService extends ChangeNotifier {
       debugPrint('Update handoff failed: $error');
       await _discard(file);
     }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _client?.close();
+    _client = null;
+    super.dispose();
   }
 }

@@ -44,18 +44,13 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Run tests
-        run: |
-          node --test tool/release.test.mjs
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          flutter test
+      - name: Check formatting, analysis and tests
+        run: ./tool/check.ps1
 
       - name: Build Windows release
         env:
-          # The pinned audio plugins still use MSVC's experimental coroutines.
-          CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
           STREAMKIT_UPDATE_KEY: ${{ vars.STREAMKIT_UPDATE_KEY }}
-        run: flutter build windows --release --dart-define="STREAMKIT_UPDATE_KEY=$env:STREAMKIT_UPDATE_KEY"
+        run: flutter build windows --release --no-pub --dart-define="STREAMKIT_UPDATE_KEY=$env:STREAMKIT_UPDATE_KEY"
 
       - name: Ensure Inno Setup 6 is available
         run: |

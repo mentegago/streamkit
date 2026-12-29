@@ -1,63 +1,32 @@
 import '../enums/message_source.dart';
-import 'package:streamkit_tts/models/enums/languages_enum.dart';
-import 'package:streamkit_tts/models/messages/message.dart';
 
+/// Inclusive UTF-16 offsets into ChatMessage.rawMessage.
 class EmotePosition {
+  const EmotePosition({required this.startPosition, required this.endPosition});
+
   final int startPosition;
   final int endPosition;
-
-  EmotePosition({
-    required this.startPosition,
-    required this.endPosition,
-  });
 }
 
-class ChatMessage extends Message {
-  final MessageSource source;
-  final DateTime sentAt;
-  final String rawMessage;
-  final List<EmotePosition> emotePositions;
-  final List<String> emoteList;
-
-  ChatMessage({
-    required super.id,
+/// Input from a transport. Nothing in the speech pipeline mutates the original.
+class ChatMessage {
+  const ChatMessage({
+    required this.id,
     required this.source,
     required this.sentAt,
-    required super.username,
-    required super.userId,
-    required super.suggestedSpeechMessage,
-    super.language,
-    super.isSuggestedSpeechMessageFinalized = false,
+    required this.username,
+    required this.userId,
     required this.rawMessage,
     this.emotePositions = const [],
     this.emoteList = const [],
   });
 
-  @override
-  ChatMessage copyWith({
-    String? username,
-    String? userId,
-    String? suggestedSpeechMessage,
-    Language? language,
-    bool? isSuggestedSpeechMessageFinalized,
-    String? rawMessage,
-    List<EmotePosition>? emotePositions,
-    List<String>? emoteList,
-  }) {
-    return ChatMessage(
-      id: id,
-      source: source,
-      sentAt: sentAt,
-      username: username ?? this.username,
-      userId: userId ?? this.userId,
-      suggestedSpeechMessage:
-          suggestedSpeechMessage ?? this.suggestedSpeechMessage,
-      language: language ?? this.language,
-      isSuggestedSpeechMessageFinalized: isSuggestedSpeechMessageFinalized ??
-          this.isSuggestedSpeechMessageFinalized,
-      rawMessage: rawMessage ?? this.rawMessage,
-      emotePositions: emotePositions ?? this.emotePositions,
-      emoteList: emoteList ?? this.emoteList,
-    );
-  }
+  final String id;
+  final MessageSource source;
+  final DateTime sentAt;
+  final String username;
+  final String userId;
+  final String rawMessage;
+  final List<EmotePosition> emotePositions;
+  final List<String> emoteList;
 }

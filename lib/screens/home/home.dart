@@ -1,53 +1,65 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import '../../models/config_model.dart';
-import '../../services/sources/source_manager.dart';
-import 'package:streamkit_tts/screens/home/widgets/announcement_information.dart';
-import 'package:streamkit_tts/screens/home/widgets/footer.dart';
-import 'package:streamkit_tts/screens/home/widgets/main_control.dart';
-import 'package:streamkit_tts/widgets/window_container.dart';
+
+import '../../design/centered_content.dart';
+import '../../l10n/l10n.dart';
+import '../../services/settings_controller.dart';
+import 'widgets/output_controls.dart';
+import 'widgets/source_list.dart';
+import 'widgets/update_notice.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, required this.onRestart, required this.onSettings});
+  final VoidCallback onSettings;
+  final VoidCallback onRestart;
 
   @override
-  State<HomeScreen> createState() => _HomeState();
+  State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final repo = context.read<Config>().repository;
-      context.read<SourceManager>().resume();
-      if (repo.notice != null) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(repo.notice!)));
+      final notice = context.read<SettingsController>().notice;
+      if (notice != null) {
+        final strings = context.l10n;
+        final message = switch (notice.issue) {
+          SettingsIssue.newerVersion => strings.settingsTooNew,
+          SettingsIssue.recovered => strings.settingsRecovered(notice.keys.join(', ')),
+          SettingsIssue.backup => strings.settingsBackup,
+          SettingsIssue.invalid => strings.settingsInvalid,
+          SettingsIssue.unreadable => strings.settingsUnreadable,
+        };
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
       }
     });
   }
 
   @override
-  Widget build(BuildContext context) {
-    return const Scaffold(body: WindowContainer(child: HomeContent()));
-  }
-}
-
-class HomeContent extends StatelessWidget {
-  const HomeContent({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.all(16),
-      child: Stack(children: [
-        Positioned.fill(bottom: 64, child: Center(child: MainControl())),
-        Align(alignment: Alignment.bottomCenter, child: Footer()),
-        Positioned(
-            top: 24, left: 0, right: 0, child: AnnouncementInformation()),
-      ]),
-    );
-  }
+  Widget build(BuildContext context) => CallbackShortcuts(
+    bindings: {
+      const SingleActivator(LogicalKeyboardKey.comma, control: true): widget.onSettings,
+    },
+    child: Focus(
+      autofocus: true,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32),
+          child: CenteredContent(
+            content: const SourceList(),
+            footer: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 860),
+              child: UpdateNotice(onRestart: widget.onRestart),
+            ),
+          ),
+        ),
+        bottomNavigationBar: OutputControls(onSettings: widget.onSettings),
+      ),
+    ),
+  );
 }

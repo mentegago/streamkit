@@ -1,4 +1,1 @@
-enum AppThemeMode {
-  dark,
-  light,
-}
+enum AppThemeMode { dark, light }

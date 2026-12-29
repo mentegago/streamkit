@@ -1,23 +1,43 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'package:path/path.dart' as p;
-import '../models/chat_to_speech_config_model.dart';
 
-class SettingsRepository {
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+
+import '../models/app_settings.dart';
+
+enum SettingsIssue { newerVersion, recovered, backup, invalid, unreadable }
+
+class SettingsNotice {
+  const SettingsNotice(this.issue, {this.keys = const []});
+
+  final SettingsIssue issue;
+  final List<String> keys;
+}
+
+/// Owns the active snapshot and its serialized writes. Only [update] replaces
+/// the snapshot after startup, so every observer sees the same change.
+class SettingsRepository extends ChangeNotifier {
+  SettingsRepository(this.directory, this.legacy);
+
   final Directory directory;
   final Directory legacy;
-  SettingsRepository(this.directory, this.legacy);
   File file(String name) => File(p.join(directory.path, name));
   File get primary => file('settings.json');
   File get backup => file('settings.json.bak');
-  AppSettings current = const AppSettings();
-  String? notice;
-  bool readOnly = false;
+
+  AppSettings _current = const AppSettings();
+  SettingsNotice? _notice;
+  bool _readOnly = false;
+  bool _failed = false;
   Timer? _timer;
   Future<void> _writes = Future.value();
-  void Function()? changed;
-  bool failed = false;
+
+  AppSettings get current => _current;
+  SettingsNotice? get notice => _notice;
+  bool get readOnly => _readOnly;
+  bool get failed => _failed;
 
   Future<void> load() async {
     try {
@@ -27,35 +47,29 @@ class SettingsRepository {
         try {
           final raw = await f.readAsString();
           final data = jsonDecode(raw);
-          if (data is Map &&
-              data['schemaVersion'] is num &&
-              data['schemaVersion'] > 2) {
-            readOnly = true;
-            notice =
-                'Settings require a newer version. Changes will only apply to this session.';
+          if (data is Map && data['schemaVersion'] is num && data['schemaVersion'] > 2) {
+            _readOnly = true;
+            _notice = const SettingsNotice(SettingsIssue.newerVersion);
             return;
           }
           final invalid = <String>[];
-          current = AppSettings.fromJson(raw, invalid: invalid.add);
+          _current = AppSettings.fromJson(raw, invalid: invalid.add);
           if (invalid.isNotEmpty) {
-            await f.rename(
-                '${f.path}.invalid-${DateTime.now().microsecondsSinceEpoch}');
-            notice =
-                'Recovered settings. Reset invalid fields: ${invalid.join(", ")}.';
+            await f.rename('${f.path}.invalid-${DateTime.now().microsecondsSinceEpoch}');
+            _notice = SettingsNotice(SettingsIssue.recovered, keys: List.unmodifiable(invalid));
             await flush();
             return;
           }
           if (f.path == backup.path) {
-            notice = 'Recovered settings from backup.';
+            _notice = const SettingsNotice(SettingsIssue.backup);
             await flush();
           }
           return;
         } on FileSystemException {
           rethrow;
         } catch (_) {
-          await f.rename(
-              '${f.path}.invalid-${DateTime.now().microsecondsSinceEpoch}');
-          notice = 'Invalid settings preserved. Using defaults.';
+          await f.rename('${f.path}.invalid-${DateTime.now().microsecondsSinceEpoch}');
+          _notice = const SettingsNotice(SettingsIssue.invalid);
         }
       }
       if (notice != null) return;
@@ -69,32 +83,32 @@ class SettingsRepository {
         final data =
             jsonDecode(await (hasTwitch ? twitch : youtube).readAsString())
                 as Map<String, dynamic>;
-        current = AppSettings.migrate(
-            hasTwitch ? data : null, hasTwitch ? null : data);
+        _current = AppSettings.migrate(hasTwitch ? data : null, hasTwitch ? null : data);
         if (hasTwitch && hasYoutube) {
-          current = Settings.youtubeConfigured.put(current, true);
+          _current = Settings.youtube.configured.put(current, true);
         }
       } catch (_) {
         // A broken legacy config must not disable saving in the new app.
-        current = const AppSettings();
+        _current = const AppSettings();
       }
       await flush();
     } catch (_) {
-      readOnly = true;
-      notice =
-          'Could not load settings. Changes will only apply to this session.';
+      _readOnly = true;
+      _notice = const SettingsNotice(SettingsIssue.unreadable);
     }
   }
 
   void update(AppSettings next, {bool immediate = false}) {
-    current = next;
+    _current = next;
     _timer?.cancel();
-    if (immediate) {
-      flush();
-    } else {
-      _timer = Timer(const Duration(milliseconds: 500), flush);
+    if (!readOnly) {
+      if (immediate) {
+        unawaited(flush());
+      } else {
+        _timer = Timer(const Duration(milliseconds: 500), flush);
+      }
     }
-    changed?.call();
+    notifyListeners();
   }
 
   Future<void> flush() {
@@ -103,34 +117,40 @@ class SettingsRepository {
     final snapshot = current;
     return _writes = _writes.then((_) async {
       try {
-        final tmp = file('settings.json.tmp');
-        final json = snapshot.toJson();
-
-        if (await primary.exists()) {
-          final previous = await primary.readAsString();
-          if (previous == json) {
-            if (failed) {
-              failed = false;
-              changed?.call();
-            }
-            return;
-          }
-          AppSettings.fromJson(previous);
-          final copy = file('settings.bak.tmp');
-          await copy.writeAsString(previous, flush: true);
-          await copy.rename(backup.path);
-        }
-        await tmp.writeAsString(json, flush: true);
-        AppSettings.fromJson(await tmp.readAsString());
-        await tmp.rename(primary.path);
-        if (failed) {
-          failed = false;
-          changed?.call();
-        }
+        await _write(snapshot);
+        _setFailed(false);
       } catch (_) {
-        failed = true;
-        changed?.call();
+        _setFailed(true);
       }
     });
+  }
+
+  Future<void> _write(AppSettings snapshot) async {
+    final json = snapshot.toJson();
+    if (await primary.exists()) {
+      final previous = await primary.readAsString();
+      if (previous == json) return;
+      // Never replace a working backup with an invalid primary.
+      AppSettings.fromJson(previous);
+      final copy = file('settings.bak.tmp');
+      await copy.writeAsString(previous, flush: true);
+      await copy.rename(backup.path);
+    }
+    final tmp = file('settings.json.tmp');
+    await tmp.writeAsString(json, flush: true);
+    AppSettings.fromJson(await tmp.readAsString());
+    await tmp.rename(primary.path);
+  }
+
+  void _setFailed(bool value) {
+    if (_failed == value) return;
+    _failed = value;
+    if (hasListeners) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
   }
 }

@@ -1,125 +1,228 @@
-import '../../widgets/menu_settings.dart';
-import 'config_group/update_config_group.dart';
-import 'package:provider/provider.dart';
-import 'package:file_selector/file_selector.dart';
-import 'package:url_launcher/url_launcher.dart';
-import '../../models/config_model.dart';
-import '../../services/sources/source_manager.dart';
-import '../../widgets/config_container.dart';
-import 'dart:io';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:streamkit_tts/screens/settings/config_group/theme_config_group.dart';
-import 'package:streamkit_tts/screens/settings/config_group/filter_config_group.dart';
-import 'package:streamkit_tts/screens/settings/config_group/username_config_group.dart';
-import 'package:streamkit_tts/screens/settings/config_group/integrations_config_group.dart';
-import 'package:streamkit_tts/screens/settings/config_group/language_detection_config_group.dart';
-import 'package:streamkit_tts/screens/settings/config_group/message_cleanup_config_group.dart';
-import 'package:streamkit_tts/widgets/inner_screen.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
 
-class SettingsScreen extends StatelessWidget {
+import '../../design/controls.dart';
+import '../../design/settings_transition.dart';
+import '../../design/streamkit_theme.dart';
+import '../../l10n/l10n.dart';
+import 'general_settings.dart';
+import 'rule_settings.dart';
+import 'speech_settings.dart';
+import 'user_filter_settings.dart';
+
+enum SettingsPage {
+  speech(Icons.graphic_eq_rounded, SpeechSettings()),
+  cleanup(Icons.auto_fix_high_outlined, CleanupSettings()),
+  users(Icons.people_alt_outlined, UserFilterSettings(), editor: true),
+  words(Icons.text_fields_rounded, WordFilterSettings(), editor: true),
+  replacements(Icons.find_replace_rounded, ReplaceStringsSettings(), editor: true),
+  beatSaber(Icons.sports_esports_outlined, BeatSaberSettings()),
+  general(Icons.tune_rounded, GeneralSettings());
+
+  const SettingsPage(this.icon, this.content, {this.editor = false});
+
+  String label(AppLocalizations strings) => switch (this) {
+    speech => strings.speech,
+    cleanup => strings.cleanup,
+    users => strings.users,
+    words => strings.words,
+    replacements => strings.replacements,
+    beatSaber => strings.beatSaber,
+    general => strings.general,
+  };
+
+  final IconData icon;
+  final Widget content;
+  final bool editor;
+
+  Widget pane(EdgeInsets insets) {
+    final key = PageStorageKey(this);
+    // Editors own their lazy scroll view. Ordinary groups scroll as a whole.
+    if (editor) {
+      return Padding(key: key, padding: insets.copyWith(bottom: 0), child: content);
+    }
+    return SingleChildScrollView(key: key, padding: insets, child: content);
+  }
+}
+
+class SettingsScreen extends HookWidget {
   const SettingsScreen({super.key});
 
   @override
-  Widget build(BuildContext context) => const InnerScreen(
-        title: "Settings",
+  Widget build(BuildContext context) {
+    final selected = useState(SettingsPage.speech);
+    void back() => Navigator.of(context).maybePop();
+
+    Widget layout(BuildContext context, BoxConstraints bounds) {
+      final compact = bounds.maxWidth < 720 || context.usesLargeText;
+      final entrance = compact ? SettingsEntrance.compactPane : SettingsEntrance.pane;
+      const gutter = StreamKitTheme.windowInset;
+      final insets = compact
+          ? const EdgeInsets.all(18)
+          : const EdgeInsets.fromLTRB(gutter, 32, gutter, gutter);
+      return Flex(
+        direction: compact ? Axis.vertical : Axis.horizontal,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          LanguageDetectionConfigGroup(),
-          MessageCleanUpConfig(),
-          UsernameConfig(),
-          FilterConfig(),
-          IntegrationsConfigGroup(),
-          ThemeConfigGroup(),
-          UpdateConfigGroup(),
-          _StorageSettings(),
+          _SettingsNavigation(
+            compact: compact,
+            page: selected.value,
+            onSelected: (page) => selected.value = page,
+            onBack: back,
+          ),
+          Expanded(child: entrance.wrap(context, selected.value.pane(insets))),
         ],
       );
+    }
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): back,
+        const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true): back,
+      },
+      child: Focus(
+        autofocus: true,
+        child: Listener(
+          onPointerDown: (event) {
+            if (event.buttons == kBackMouseButton) back();
+          },
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            body: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1024),
+                child: LayoutBuilder(builder: layout),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _StorageSettings extends StatelessWidget {
-  const _StorageSettings();
+class _SettingsNavigation extends StatelessWidget {
+  const _SettingsNavigation({
+    required this.compact,
+    required this.page,
+    required this.onSelected,
+    required this.onBack,
+  });
+
+  final bool compact;
+  final SettingsPage page;
+  final ValueChanged<SettingsPage> onSelected;
+  final VoidCallback onBack;
+
   @override
   Widget build(BuildContext context) {
-    final config = context.read<Config>();
-    final repo = config.repository;
-    const types = [
-      XTypeGroup(label: 'StreamKit settings', extensions: ['json'])
-    ];
-    Future<void> run(Future<void> Function() action) async {
-      try {
-        await action();
-      } catch (_) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-              content: Text(
-                  'Could not complete settings operation. Check the file and permissions.')));
-        }
-      }
-    }
+    final back = IconButton(
+      tooltip: context.l10n.backToChat,
+      onPressed: onBack,
+      icon: const Icon(Icons.arrow_back_rounded),
+    );
+    return compact
+        ? SettingsEntrance.compactNavigation.wrap(context, _dropdown(context, back))
+        : _sidebar(context, back);
+  }
 
-    Future<void> replace(AppSettings next) async {
-      if (!context.mounted) return;
-      final yes = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-                  title: const Text('Replace settings?'),
-                  content: const Text(
-                      'Both chats will stop and your current preferences will be replaced.'),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(ctx),
-                        child: const Text('Cancel')),
-                    FilledButton(
-                        onPressed: () => Navigator.pop(ctx, true),
-                        child: const Text('Replace'))
-                  ]));
-      if (yes == true && context.mounted) {
-        context.read<SourceManager>().stopAll();
-        config.update(next, immediate: true);
-      }
-    }
+  Widget _dropdown(BuildContext context, Widget back) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 12),
+    child: Row(
+      children: [
+        back,
+        const SizedBox(width: 12),
+        Expanded(
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<SettingsPage>(
+              isExpanded: true,
+              value: page,
+              items: [
+                for (final option in SettingsPage.values)
+                  DropdownMenuItem(value: option, child: Text(option.label(context.l10n))),
+              ],
+              onChanged: (next) {
+                if (next != null) onSelected(next);
+              },
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 
-    return ConfigContainer(title: 'Configuration', children: [
-      MenuSettings(
-          title: 'Open settings folder',
-          left: const Icon(Icons.folder_open),
-          onPressed: () => run(() async {
-                if (!await launchUrl(repo.directory.uri)) {
-                  throw const FileSystemException();
-                }
-              })),
-      const Divider(height: 1, indent: 50),
-      MenuSettings(
-          title: 'Export settings',
-          left: const Icon(Icons.file_upload_outlined),
-          onPressed: () => run(() async {
-                final save = await getSaveLocation(
-                    suggestedName: 'StreamKit-settings.json',
-                    acceptedTypeGroups: types);
-                if (save != null) {
-                  final file = File(save.path);
-                  if (file.parent.absolute.path.toLowerCase() ==
-                      repo.directory.absolute.path.toLowerCase()) {
-                    throw const FileSystemException();
-                  }
-                  await file.writeAsString(repo.current.toJson(export: true));
-                }
-              })),
-      const Divider(height: 1, indent: 50),
-      MenuSettings(
-          title: 'Import settings',
-          left: const Icon(Icons.file_download_outlined),
-          onPressed: () => run(() async {
-                final file = await openFile(acceptedTypeGroups: types);
-                if (file != null) {
-                  await replace(AppSettings.fromJson(await file.readAsString(),
-                      importing: true));
-                }
-              })),
-      const Divider(height: 1, indent: 50),
-      MenuSettings(
-          title: 'Reset to defaults',
-          left: const Icon(Icons.restore),
-          onPressed: () => replace(const AppSettings()))
-    ]);
+  Widget _sidebar(BuildContext context, Widget back) => Container(
+    width: 240,
+    margin: const EdgeInsets.only(
+      left: StreamKitTheme.windowInset,
+      top: 16,
+      bottom: StreamKitTheme.windowInset,
+    ),
+    child: SettingsSurface.panel(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+            child: Row(
+              children: [
+                back,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    context.l10n.settings,
+                    style: context.type.titleLarge,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              key: const PageStorageKey('settings-sidebar'),
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              children: [
+                for (final option in SettingsPage.values)
+                  _NavigationItem(
+                    page: option,
+                    selected: option == page,
+                    onTap: () => onSelected(option),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _NavigationItem extends StatelessWidget {
+  const _NavigationItem({required this.page, required this.selected, required this.onTap});
+  final SettingsPage page;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 5),
+      child: SelectionButton(
+        selected: selected,
+        onPressed: onTap,
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+        child: Row(
+          children: [
+            Icon(page.icon, size: 19),
+            const SizedBox(width: 12),
+            Expanded(child: Text(page.label(context.l10n))),
+          ],
+        ),
+      ),
+    );
   }
 }

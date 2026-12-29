@@ -1,73 +1,45 @@
 import 'dart:async';
-import '../twitch_metadata_repository.dart';
-import 'package:collection/collection.dart';
-import '../../models/enums/message_source.dart';
-import '../../models/messages/chat_message.dart' as streamkit;
-import 'source_service.dart';
+
 import 'package:twitch_chat/twitch_chat.dart';
 
+import '../../models/messages/chat_message.dart' as streamkit;
+import '../twitch_metadata_repository.dart';
+import 'source_service.dart';
+import 'twitch_message_mapper.dart';
+
 class TwitchChatSource extends SourceService {
-  List<String> _globalBttvEmotes = [];
-  List<String> _channelBttvEmotes = [];
-  TwitchChat? _twitchChat;
-  StreamSubscription? _messages;
+  TwitchChatSource(super.target, super.events, {TwitchMetadataRepository? repository})
+    : _repository = repository ?? TwitchMetadataRepository();
+
   final TwitchMetadataRepository _repository;
-  TwitchChatSource({TwitchMetadataRepository? repository})
-      : _repository = repository ?? TwitchMetadataRepository();
+  final _mapper = TwitchMessageMapper();
+  TwitchChat? _twitchChat;
+  StreamSubscription<streamkit.ChatMessage>? _messages;
 
   @override
-  void connect(String channel) {
-    final twitchChat = TwitchChat(channel, 'justinfan1243', '',
-        onConnected: () => connected(),
-        onDone: () => failed('Chat disconnected.'),
-        onError: () => failed('Unable to reach Twitch.'));
+  void connect() {
+    final channel = target.value;
+    final twitchChat = TwitchChat(
+      channel,
+      'justinfan1243',
+      '',
+      onConnected: events.connected,
+      onDone: () => events.failed(SourceProblem.disconnected),
+      onError: () => events.failed(SourceProblem.unreachable),
+    );
     _twitchChat = twitchChat;
-    _messages = twitchChat.chatStream.map((message) {
-      final rawMessage = message.message.trim();
-      final emotePositions = message.emotes.values.flattened
-          .map((positions) {
-            if (positions is! List<dynamic>) return null;
-            if (positions.length != 2) return null;
-
-            final startPosition = int.tryParse(positions.first.toString());
-            final endPosition = int.tryParse(positions.last.toString());
-
-            if (startPosition == null || endPosition == null) return null;
-
-            return streamkit.EmotePosition(
-              startPosition: startPosition,
-              endPosition: endPosition,
-            );
-          })
-          .nonNulls
-          .toList();
-
-      final thirdPartyEmotes = [..._globalBttvEmotes, ..._channelBttvEmotes];
-
-      return streamkit.ChatMessage(
-        source: MessageSource.twitch,
-        sentAt:
-            DateTime.fromMillisecondsSinceEpoch(message.timestamp, isUtc: true),
-        id: DateTime.now().millisecondsSinceEpoch.toString(),
-        username: message.username,
-        userId: message.authorId,
-        suggestedSpeechMessage: rawMessage,
-        rawMessage: rawMessage,
-        emotePositions: emotePositions,
-        emoteList: thirdPartyEmotes,
-      );
-    }).listen(message, onError: (_) => failed('Chat disconnected.'));
+    _messages = twitchChat.chatStream
+        .map(_mapper.map)
+        .listen(events.message, onError: (_) => events.failed(SourceProblem.disconnected));
     twitchChat.connect();
-    _repository.watchStream(channel, (info) => onMetadata?.call(info));
-    _repository
-        .channelEmotes(channel)
-        .then((emotes) => _channelBttvEmotes = emotes);
-    _repository.globalEmotes().then((emotes) => _globalBttvEmotes = emotes);
+    _repository.watchStream(channel, (info) => events.onMetadata?.call(info));
+    unawaited(_repository.channelEmotes(channel).then(_mapper.addEmotes));
+    unawaited(_repository.globalEmotes().then(_mapper.addEmotes));
   }
 
   @override
   void close() {
-    _messages?.cancel();
+    unawaited(_messages?.cancel());
     _twitchChat?.close();
     _repository.close();
   }

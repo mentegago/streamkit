@@ -2,28 +2,26 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
-import 'package:cryptography/cryptography.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
+import 'package:streamkit_tts/app/streamkit_app.dart';
 import 'package:streamkit_tts/app_version.dart';
-import 'package:streamkit_tts/models/config_model.dart';
-import 'package:streamkit_tts/screens/home/home.dart';
-import 'package:streamkit_tts/screens/home/widgets/main_control.dart';
-import 'package:streamkit_tts/screens/settings/config_group/update_config_group.dart';
-import 'package:streamkit_tts/services/settings_repository.dart';
-import 'package:streamkit_tts/services/sources/source_manager.dart';
+import 'package:streamkit_tts/design/controls.dart';
+import 'package:streamkit_tts/design/streamkit_theme.dart';
+import 'package:streamkit_tts/l10n/l10n.dart';
+import 'package:streamkit_tts/screens/home/widgets/source_list.dart';
+import 'package:streamkit_tts/screens/settings/update_settings.dart';
 import 'package:streamkit_tts/services/updates/release.dart';
 import 'package:streamkit_tts/services/version_check_service.dart';
-import 'package:streamkit_tts/widgets/config_container.dart';
-import 'package:streamkit_tts/widgets/switch_settings.dart';
+import 'support/app_fixture.dart';
+import 'support/reader_fixture.dart';
+import 'support/update_fixture.dart';
 
 void main() {
   late Directory dir;
-  late Config config;
   late VersionCheckService service;
   late Map<String, dynamic> metadata;
   late Map<String, dynamic> windows;
@@ -32,56 +30,45 @@ void main() {
   late int downloads;
   late List<bool> launches;
   final payload = utf8.encode('test setup');
-  final algorithm = Ed25519();
 
-  Future<void> prepare(int build,
-      {String url =
-          'https://cdn.example.org/files/windows.exe?version=1.2&source=feed'}) async {
-    final pair = await algorithm.newKeyPair();
-    key = base64Encode((await pair.extractPublicKey()).bytes);
-    final hash = sha256.convert(payload).toString();
-    final signature = await algorithm.sign(
-        utf8.encode(jsonEncode(
-            ['streamkit-windows-v1', build, '1.2', url, payload.length, hash])),
-        keyPair: pair);
-    metadata = {
-      'latestBuildNumber': build,
-      'latestVersion': '1.2',
-      'downloadUrl': url,
-      'fileSize': payload.length,
-      'sha256': hash,
-      'signature': base64Encode(signature.bytes)
-    };
+  Future<void> prepare(
+    int build, {
+    String url = 'https://cdn.example.org/files/windows.exe?version=1.2&source=feed',
+  }) async {
+    final signed = await signedUpdate(build, payload: payload, url: url);
+    key = signed.key;
+    metadata = signed.metadata;
+    final hash = metadata['sha256'];
     windows = {'release': metadata};
-    service = VersionCheckService(config,
-        installed: true,
-        key: key,
-        clientFactory: () => MockClient((request) async {
-              if (request.url.path == '/streamkit-config/app.json') {
-                return http.Response(jsonEncode({'windows': windows}), 200);
-              }
-              expect(request.url.toString(), url);
-              downloads++;
-              return http.Response.bytes(bytes, 200);
-            }),
-        launch: (file, installer, marker, restart) async {
-          expect(await marker.exists(), isTrue);
-          expect(await file.readAsBytes(), payload);
-          expect(installer.digest, hash);
-          launches.add(restart);
-        });
+    service = VersionCheckService(
+      dir,
+      installed: true,
+      key: key,
+      clientFactory: () => MockClient((request) async {
+        if (request.url.path == '/streamkit-config/app.json') {
+          return http.Response(jsonEncode({'windows': windows}), 200);
+        }
+        expect(request.url.toString(), url);
+        downloads++;
+        return http.Response.bytes(bytes, 200);
+      }),
+      launch: (file, installer, marker, restart) async {
+        expect(await marker.exists(), isTrue);
+        expect(await file.readAsBytes(), payload);
+        expect(installer.digest, hash);
+        launches.add(restart);
+      },
+    );
   }
 
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('sk-test-');
-    config = Config(SettingsRepository(dir, dir));
     bytes = payload;
     downloads = 0;
     launches = [];
     await prepare(appBuildNumber + 1);
   });
   tearDown(() async {
-    await config.repository.flush();
     await dir.delete(recursive: true);
   });
 
@@ -94,8 +81,7 @@ void main() {
       'signature': null,
     }.entries) {
       final changed = {...metadata, entry.key: entry.value};
-      await expectLater(
-          Release.parse({'release': changed}, key: key), throwsFormatException);
+      await expectLater(Release.parse({'release': changed}, key: key), throwsFormatException);
     }
     await expectLater(Release.parse(windows, key: ''), throwsFormatException);
     metadata.remove('sha256');
@@ -111,9 +97,20 @@ void main() {
     expect(service.release, isNull);
     expect(downloads, 0);
   });
+  test('a higher build is an update even with the same display version', () async {
+    final signed = await signedUpdate(
+      appBuildNumber + 1,
+      version: appDisplayVersion,
+      payload: payload,
+      url: 'https://cdn.example.org/windows.exe',
+    );
+    final release = await Release.parse({'release': signed.metadata}, key: signed.key);
+    expect(release!.version, appDisplayVersion);
+    expect(release.current, isFalse);
+    expect(release.beta, isFalse);
+  });
   test('even a signed non-HTTPS download is refused', () async {
-    await prepare(appBuildNumber + 1,
-        url: 'http://files.example.org/setup.exe');
+    await prepare(appBuildNumber + 1, url: 'http://files.example.org/setup.exe');
     await service.check();
     expect(service.release, isNull);
     expect(downloads, 0);
@@ -134,12 +131,11 @@ void main() {
       expect(downloads, 1);
     });
   }
-  test('bad hash, truncation and oversize never reach the helper; retry works',
-      () async {
+  test('bad hash, truncation and oversize never reach the helper; retry works', () async {
     for (final bad in [
       [...payload]..[0] = 0,
       [1],
-      [...payload, 1]
+      [...payload, 1],
     ]) {
       bytes = bad;
       await service.check();
@@ -152,8 +148,7 @@ void main() {
     expect(service.phase, UpdatePhase.ready);
     expect(launches, isEmpty);
   });
-  test('checking never downloads or installs without a download request',
-      () async {
+  test('checking never downloads or installs without a download request', () async {
     if (Platform.isWindows) {
       await service.start();
       expect(service.phase, UpdatePhase.available);
@@ -165,6 +160,27 @@ void main() {
     await service.onExit();
     expect(launches, isEmpty);
   });
+  test('disposing mid-check ignores a delayed response and disables later checks', () async {
+    final response = Completer<http.Response>();
+    var checks = 0;
+    final delayed = VersionCheckService(
+      dir,
+      key: key,
+      clientFactory: () => MockClient((_) {
+        checks++;
+        return response.future;
+      }),
+    );
+    final check = delayed.check();
+    expect(delayed.phase, UpdatePhase.checking);
+    delayed.dispose();
+    response.complete(http.Response(jsonEncode({'windows': windows}), 200));
+    await check;
+    await delayed.check();
+    expect(delayed.release, isNull);
+    expect(checks, 1);
+  });
+
   test('explicit restart takes precedence over concurrent exit', () async {
     await service.check();
     await service.download();
@@ -197,6 +213,7 @@ void main() {
     service.cancel();
     expect(service.scheduled, isFalse);
     await service.onExit();
+    expect(await dir.list().toList(), isEmpty);
     expect(launches, isEmpty);
   });
   test('cancel during download cannot schedule an install', () async {
@@ -215,61 +232,94 @@ void main() {
   testWidgets('update actions align with settings switches', (tester) async {
     metadata['releaseNotesUrl'] = 'https://example.org/notes';
     await tester.runAsync(() => service.check());
-    await tester.pumpWidget(ChangeNotifierProvider.value(
-      value: service,
-      child: MaterialApp(
-        home: Scaffold(
-          body: SizedBox(
-            width: 600,
-            child: Column(children: [
-              ConfigContainer(title: 'Preferences', children: [
-                SwitchSettings(
-                  title: 'Example',
-                  left: const Icon(Icons.settings),
-                  isChecked: true,
-                  onChanged: (_) {},
-                )
-              ]),
-              const UpdateConfigGroup(),
-            ]),
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: service,
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: StreamKitTheme.light,
+          home: Scaffold(
+            body: SizedBox(
+              width: 600,
+              child: Column(
+                children: [
+                  ControlGroup(
+                    title: 'Preferences',
+                    children: [
+                      ToggleRow(
+                        title: 'Example',
+                        leading: const Icon(Icons.settings),
+                        value: true,
+                        onChanged: (_) {},
+                      ),
+                    ],
+                  ),
+                  const UpdateSettings(),
+                ],
+              ),
+            ),
           ),
         ),
       ),
-    ));
+    );
     final left = tester.getTopLeft(find.text('Example')).dx;
     for (final label in ['Check for updates', 'Release notes']) {
       expect(tester.getTopLeft(find.text(label)).dx, left);
     }
-    expect(find.textContaining('StreamKit 1.2 is available.'), findsOneWidget);
+    expect(find.textContaining('Chat Reader 1.2 is available'), findsOneWidget);
     expect(find.byType(Divider), findsOneWidget);
-    expect(find.byType(Switch), findsOneWidget);
+    expect(find.byType(ToggleRow), findsOneWidget);
   });
 
-  Future<void> pumpHome(WidgetTester tester) =>
-      tester.pumpWidget(MultiProvider(providers: [
-        ChangeNotifierProvider.value(value: config),
-        ChangeNotifierProvider.value(value: SourceManager(config)),
-        ChangeNotifierProvider.value(value: service),
-      ], child: const MaterialApp(home: Scaffold(body: HomeContent()))));
+  Future<void> pumpHome(WidgetTester tester) {
+    final reader = ReaderFixture(updates: service);
+    addTearDown(reader.dispose);
+    return tester.pumpWidget(reader.app());
+  }
 
-  testWidgets('download progress clears the label and cancel button',
-      (tester) async {
+  testWidgets('download progress clears the label and cancel button', (tester) async {
     await tester.runAsync(() => service.check());
-    service
-      ..phase = UpdatePhase.downloading
-      ..progress = 0.65;
+    service = UpdatePreview(dir)
+      ..show(service.release!, UpdatePhase.downloading, fraction: 0.65);
     await pumpHome(tester);
-    final label = tester.getRect(find.text('Downloading StreamKit 1.2 · 65%'));
+    final label = tester.getRect(find.text('Downloading Chat Reader 1.2 · 65%'));
     final bar = tester.getRect(find.byType(LinearProgressIndicator));
     final cancel = tester.getRect(find.widgetWithText(TextButton, 'Cancel'));
     expect(bar.top - label.bottom, greaterThanOrEqualTo(8));
     expect(cancel.left - bar.right, greaterThanOrEqualTo(20));
   });
 
-  testWidgets('ready floats without shifting the controls and has one action',
-      (tester) async {
+  testWidgets('updates fit below two connected chats at the initial window size', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(initialWindowSize);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.runAsync(() => service.check());
+    final updates = UpdatePreview(dir);
+    final reader = ReaderFixture(updates: updates);
+    addTearDown(reader.dispose);
+    reader.start(tw, 'streamkit').events.connected();
+    reader.start(yt, '12345678901').events.connected();
+    await tester.pumpWidget(reader.app());
+    final position = tester.getCenter(find.byType(SourceList));
+    for (final (phase, action) in [
+      (UpdatePhase.available, 'Download'),
+      (UpdatePhase.downloading, 'Cancel'),
+      (UpdatePhase.ready, 'Restart now'),
+    ]) {
+      updates.show(service.release!, phase, fraction: 0.4);
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(find.byType(SourceList)), position);
+      expect(find.text(action).hitTestable(), findsOneWidget);
+      expect(find.text('Stop').hitTestable(), findsNWidgets(2));
+      expect(find.text('Settings').hitTestable(), findsOneWidget);
+    }
+  });
+
+  testWidgets('ready keeps the source controls in place and has one action', (tester) async {
     await pumpHome(tester);
-    final center = tester.getCenter(find.byType(MainControl));
+    final center = tester.getCenter(find.byType(SourceList));
     await tester.runAsync(() => service.check());
     await tester.pump();
     expect(find.text('Download'), findsOneWidget);
@@ -286,8 +336,7 @@ void main() {
     expect(downloads, 1);
     expect(find.text('Restart now'), findsOneWidget);
     expect(find.text('Cancel'), findsNothing);
-    expect(find.text('The update will install when you close StreamKit.'),
-        findsOneWidget);
-    expect(tester.getCenter(find.byType(MainControl)), center);
+    expect(find.text('The update will install when you close Chat Reader.'), findsOneWidget);
+    expect(tester.getCenter(find.byType(SourceList)), center);
   });
 }

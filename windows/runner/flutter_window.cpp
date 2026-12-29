@@ -41,6 +41,26 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // A native close during audio playback can bypass Flutter's app exit
+  // request. Wait for Dart to flush pending settings and release the player.
+  static constexpr UINT kShutdownComplete = WM_APP + 1;
+  if (message == WM_CLOSE && flutter_controller_) {
+    if (!close_pending_) {
+      close_pending_ = true;
+      flutter_controller_->engine()->messenger()->Send(
+          "streamkit/reader/close", nullptr, 0,
+          [hwnd](const uint8_t*, size_t) {
+            // Never tear the engine down inside its own reply callback.
+            ::PostMessage(hwnd, kShutdownComplete, 0, 0);
+          });
+    }
+    return 0;
+  }
+  if (message == kShutdownComplete && close_pending_) {
+    ::DestroyWindow(hwnd);
+    return 0;
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =
