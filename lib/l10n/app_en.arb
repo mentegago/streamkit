@@ -1,0 +1,386 @@
+{
+  "@@locale": "en",
+  "settings": "Settings",
+  "settingsShortcut": "Settings (Ctrl+,)",
+  "minimize": "Minimize",
+  "maximizeRestore": "Maximize or restore",
+  "close": "Close",
+  "saveFailed": "Changes are active but could not be saved.",
+  "retry": "Retry",
+  "cancel": "Cancel",
+  "connect": "Connect",
+  "start": "Start",
+  "stop": "Stop",
+  "save": "Save",
+  "backToChat": "Back to chat (Esc)",
+  "general": "General",
+  "appearance": "Appearance",
+  "darkTheme": "Dark",
+  "lightTheme": "Light",
+  "appLanguage": "App language",
+  "@appLanguage": {
+    "description": "Interface language. Does not change speech detection."
+  },
+  "chooseLanguage": "Choose your language",
+  "@chooseLanguage": {
+    "description": "First launch heading for the app language picker."
+  },
+  "systemLanguage": "System default",
+  "languageName": "English",
+  "@languageName": {
+    "description": "Autonym shown in the language picker. Use the name of your language in that language."
+  },
+  "configuration": "Configuration",
+  "openSettingsFolder": "Open settings folder",
+  "exportSettings": "Export settings",
+  "importSettings": "Import settings",
+  "resetSettings": "Reset to defaults",
+  "settingsExported": "Settings exported.",
+  "fileError": "Could not complete this operation. Check the file and permissions.",
+  "replaceSettings": "Replace settings?",
+  "replaceSettingsBody": "Both chats will stop and your current preferences will be replaced.",
+  "replace": "Replace",
+  "settingsTooNew": "Settings require a newer version. Changes will only apply to this session.",
+  "settingsRecovered": "Recovered settings and reset {keys}.",
+  "@settingsRecovered": {
+    "description": "A list of damaged JSON keys that were reset.",
+    "placeholders": {
+      "keys": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsBackup": "Recovered settings from backup.",
+  "settingsInvalid": "Invalid settings preserved. Using defaults.",
+  "settingsUnreadable": "Could not load settings. Changes will only apply to this session.",
+  "chatSources": "Chat sources",
+  "@chatSources": {
+    "description": "Accessible label for the group of chat connections."
+  },
+  "connectYourChat": "Connect your chat",
+  "connectChannel": "Connect channel",
+  "connectStream": "Connect stream",
+  "connectPlatform": "Connect {platform}",
+  "@connectPlatform": {
+    "description": "Action for a Twitch or YouTube chat.",
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
+  "platformOptions": "{platform} options",
+  "@platformOptions": {
+    "description": "Menu for one chat source.",
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
+  "channelName": "Channel name",
+  "youtubeChannelHint": "@handle or channel URL",
+  "invalidTwitchName": "Enter a valid Twitch username.",
+  "invalidYoutubeChannel": "Enter a YouTube @handle or channel URL.",
+  "connectByVideo": "Connect by video ID",
+  "connectionOptions": "Connection options",
+  "useChannel": "Use channel",
+  "useVideoId": "Use video ID",
+  "videoHint": "Video URL or ID",
+  "videoOneTime": "Only used for this connection.",
+  "invalidVideo": "Enter a YouTube link or 11-character ID.",
+  "editChannel": "Edit channel",
+  "changeChannel": "Change channel",
+  "removeSource": "Remove source",
+  "streamOffline": "Stream offline",
+  "streamLive": "Stream live",
+  "connected": "Connected",
+  "waitingForStream": "Waiting for stream",
+  "connecting": "Connecting…",
+  "reconnecting": "Reconnecting",
+  "failed": "Failed",
+  "ended": "Ended",
+  "volumeMuted": "Volume · Muted",
+  "volumeLevel": "Volume · {level}%",
+  "@volumeLevel": {
+    "description": "Speaker tooltip. Level is an integer from 0 to 100.",
+    "placeholders": {
+      "level": {
+        "type": "int"
+      }
+    }
+  },
+  "speechVolume": "Speech volume",
+  "mute": "Mute",
+  "unmute": "Unmute",
+  "clearQueue": "Clear waiting messages",
+  "clearQueueAction": "{count, plural, =1{Clear 1 waiting message} other{Clear {count} waiting messages}}",
+  "@clearQueueAction": {
+    "description": "Screen reader label for the button that clears waiting messages. The current speech continues.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "queuedMessages": "{count} queued",
+  "@queuedMessages": {
+    "description": "Number of messages waiting to be spoken.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "disconnected": "Chat disconnected.",
+  "unreachable": "Unable to reach {platform}.",
+  "@unreachable": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
+  "timedOut": "Connection timed out.",
+  "couldNotConnect": "Could not connect.",
+  "rateLimited": "YouTube rate limit reached. Try again later.",
+  "videoUnavailable": "Video or chat unavailable. Check the link and chat permissions.",
+  "unavailable": "{platform} is unavailable.",
+  "@unavailable": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
+  "noLiveStream": "No live stream found.",
+  "chatNotEnabled": "Check that the stream is live and chat is enabled.",
+  "unexpectedResponse": "Unexpected response from {platform}.",
+  "@unexpectedResponse": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
+  "streamEnded": "Stream ended.",
+  "chatUnavailable": "Live chat unavailable. Check whether the stream has ended.",
+  "unexpectedChatResponse": "Unexpected live chat response.",
+  "retryAfter": "{reason} Retrying in {seconds}s.",
+  "@retryAfter": {
+    "description": "The reason is a complete, localized sentence.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      },
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "speaking": "Speaking",
+  "@speaking": {
+    "description": "The source of the message currently being read aloud."
+  },
+  "speech": "Speech",
+  "cleanup": "Message clean-up",
+  "users": "User filter",
+  "words": "Word filter",
+  "replacements": "Find & replace",
+  "beatSaber": "Beat Saber",
+  "@beatSaber": {
+    "description": "Game title. Do not translate."
+  },
+  "detection": "Automatic language detection",
+  "detectionHint": "Choose which languages to detect in chat.",
+  "english": "English",
+  "indonesian": "Indonesian",
+  "japanese": "Japanese",
+  "french": "French",
+  "thai": "Thai",
+  "arabic": "Arabic",
+  "hindi": "Hindi",
+  "russian": "Russian",
+  "showMoreLanguages": "Show more languages",
+  "showFewerLanguages": "Show fewer languages",
+  "senderNames": "Sender names",
+  "readName": "Read the sender's name",
+  "readEmptyNames": "Read names for empty messages",
+  "readEmptyHint": "Includes messages where clean-up removes all the text.",
+  "cleanupHint": "Choose what to skip before a message is read aloud.",
+  "skipEmotes": "Skip emotes",
+  "skipBttv": "Skip BetterTTV emotes on Twitch",
+  "skipLinks": "Skip links and URLs",
+  "skipCommands": "Skip messages starting with !",
+  "skipCommandsHint": "Beat Saber requests still work when announcements are enabled.",
+  "beatSaberHint": "Announce song requests from Twitch and YouTube.",
+  "announceRequests": "Announce !bsr song requests",
+  "@announceRequests": {
+    "description": "Keep !bsr verbatim as a chat command."
+  },
+  "readSong": "Read the requested song name",
+  "readSongHint": "Turn off to say “a song” instead of the title.",
+  "@readSongHint": {
+    "description": "The spoken phrase “a song” is fixed by the chat reader."
+  },
+  "blockMode": "Block",
+  "@blockMode": {
+    "description": "Filter mode when the toggle is off."
+  },
+  "allowMode": "Allow only",
+  "@allowMode": {
+    "description": "Filter mode when the toggle is on."
+  },
+  "allowUsers": "Only read messages from listed users.",
+  "blockUsers": "Skip messages from listed users.",
+  "allowWords": "Only read messages containing listed words.",
+  "blockWords": "Skip messages containing listed words.",
+  "platformUsers": "{platform} users",
+  "@platformUsers": {
+    "description": "Heading above users on a specific platform.",
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
+  "allowUser": "Allow user",
+  "blockUser": "Block user",
+  "noAllowedUsers": "No users allowed yet",
+  "noBlockedUsers": "No users blocked yet",
+  "emptyUserAllow": "Add a user to start reading this chat.",
+  "emptyUserBlock": "Everyone in this chat can be heard.",
+  "channelId": "Channel ID",
+  "username": "Username",
+  "youtubeId": "YouTube channel ID",
+  "twitchUsername": "Twitch username",
+  "channelIdHelp": "IDs are case-sensitive. In the channel description, choose Share channel → Copy channel ID.",
+  "legacyId": "Imported without case. Edit to restore exact matching.",
+  "invalidUser": "Enter a valid identifier.",
+  "duplicateUser": "Already on this list.",
+  "editUser": "Edit user",
+  "deleteUser": "Delete user",
+  "wordList": "Words and phrases",
+  "allowWord": "Allow word",
+  "blockWord": "Block word",
+  "noWords": "No words added yet",
+  "emptyWordList": "Word filtering starts when you add the first rule.",
+  "addWord": "Add word",
+  "editWord": "Edit word",
+  "deleteWord": "Delete word",
+  "replacementHint": "Rules run from top to bottom before speech. Drag to change their order.",
+  "addRule": "Add rule",
+  "editRule": "Edit rule",
+  "deleteRule": "Delete rule",
+  "noRules": "No replacement rules yet",
+  "emptyRules": "Add a rule to change a pronunciation or remove text.",
+  "removeText": "(remove)",
+  "@removeText": {
+    "description": "Replacement result when the replacement field is empty."
+  },
+  "quotedText": "“{text}”",
+  "@quotedText": {
+    "description": "User-entered text in a replacement rule.",
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "dragToReorder": "Drag to reorder",
+  "add": "Add",
+  "findText": "Find",
+  "wordOrPhrase": "Word or phrase",
+  "enterWord": "Enter a word or phrase.",
+  "replaceWith": "Replace with",
+  "leaveEmpty": "Leave empty to remove the text",
+  "caseSensitive": "Case sensitive",
+  "wholeWord": "Whole word",
+  "wholeWordOnly": "Whole word only",
+  "switchVersion": "Switch to Chat Reader {version}?",
+  "@switchVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "switchVersionHint": "The stable version will install when you close Chat Reader. You may lose some beta features.",
+  "switchToStable": "Switch to stable",
+  "leaveBeta": "Leave the beta?",
+  "restartPrompt": "Restart Chat Reader now?",
+  "restartHint": "Speech will pause while Chat Reader restarts with version {version}.",
+  "@restartHint": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "restartNow": "Restart now",
+  "details": "Details",
+  "usingBeta": "You’re using the Chat Reader beta",
+  "betaHelp": "If you run into problems, you can switch to the stable version.",
+  "dismiss": "Dismiss",
+  "viewStable": "View stable version",
+  "downloadStable": "Download stable",
+  "updateAvailable": "Chat Reader {version} is available",
+  "@updateAvailable": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "downloadHint": "Chat Reader will keep running during the download.",
+  "download": "Download",
+  "downloadProgress": "Downloading Chat Reader {version} · {percent}%",
+  "@downloadProgress": {
+    "description": "percent is an integer between 0 and 100.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      },
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "verifyDownload": "Checking the download…",
+  "updateReady": "Chat Reader {version} is ready",
+  "@updateReady": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "stableOnClose": "The stable version will install when you close Chat Reader.",
+  "updateOnClose": "The update will install when you close Chat Reader.",
+  "downloadFailed": "Download failed",
+  "downloadAgainHint": "Download the update again to install it.",
+  "downloadManually": "Download manually",
+  "downloadAgain": "Download again",
+  "preparingInstall": "Preparing to install…",
+  "checkFailed": "Couldn’t check for updates. Try again later.",
+  "checkingUpdates": "Checking for updates…",
+  "noReleases": "No releases available yet.",
+  "readyToInstall": "Ready to install",
+  "downloading": "Downloading…",
+  "upToDate": "You’re up to date.",
+  "waitingToCheck": "Waiting to check for updates.",
+  "updates": "Updates",
+  "checkForUpdates": "Check for updates",
+  "releaseNotes": "Release notes",
+  "versionStatus": "Chat Reader {version} · {status}",
+  "@versionStatus": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      },
+      "status": {
+        "type": "String"
+      }
+    }
+  }
+}

@@ -3,17 +3,14 @@ extension YouTubeStringExtension on String {
   String? get youtubeChannel {
     var value = trim();
     if (value.contains('/')) {
-      final uri =
-          Uri.tryParse(value.contains('://') ? value : 'https://$value');
+      final uri = Uri.tryParse(value.contains('://') ? value : 'https://$value');
       if (uri == null ||
           !['http', 'https'].contains(uri.scheme) ||
-          !['youtube.com', 'www.youtube.com', 'm.youtube.com']
-              .contains(uri.host)) {
+          !['youtube.com', 'www.youtube.com', 'm.youtube.com'].contains(uri.host)) {
         return null;
       }
       final parts = uri.pathSegments.where((part) => part.isNotEmpty).toList();
-      if (parts.isNotEmpty &&
-          ['live', 'streams', 'videos', 'featured'].contains(parts.last)) {
+      if (parts.isNotEmpty && ['live', 'streams', 'videos', 'featured'].contains(parts.last)) {
         parts.removeLast();
       }
       if (parts.length == 1 && parts.first.startsWith('@')) {
@@ -25,88 +22,35 @@ extension YouTubeStringExtension on String {
       }
     }
     if (RegExp(r'^UC[a-zA-Z0-9_-]{22}$').hasMatch(value)) return value;
-    return RegExp(r'^@[\p{L}\p{M}\p{N}_.·-]{1,30}$', unicode: true)
-            .hasMatch(value)
+    return RegExp(r'^@[\p{L}\p{M}\p{N}_.·-]{1,30}$', unicode: true).hasMatch(value)
         ? value
         : null;
   }
 
   String? get youtubeVideoId {
-    final String input = this;
+    final input = trim();
+    final id = RegExp(r'^[a-zA-Z0-9_-]{11}$');
+    if (id.hasMatch(input)) return input;
+    final uri = Uri.tryParse(input.contains('://') ? input : 'https://$input');
+    if (uri == null || !{'http', 'https'}.contains(uri.scheme)) return null;
 
-    // Regular expression to validate a YouTube video ID
-    final RegExp idRegExp = RegExp(r'^[a-zA-Z0-9_-]{11}$');
-
-    // If input matches the video ID pattern, return it directly
-    if (idRegExp.hasMatch(input)) {
-      return input;
+    final host = uri.host;
+    final parts = uri.pathSegments;
+    if (host == 'youtu.be' || host == 'www.youtu.be') {
+      return parts.isNotEmpty && id.hasMatch(parts.first) ? parts.first : null;
+    }
+    if (!const [
+      'youtube.com',
+      'youtube-nocookie.com',
+    ].any((domain) => host == domain || host.endsWith('.$domain'))) {
+      return null;
     }
 
-    String url = input;
-
-    // Add 'http://' if the scheme is missing
-    if (!url.startsWith(RegExp(r'https?://'))) {
-      url = 'http://$url';
-    }
-
-    // Try to parse the input as a URI
-    Uri? uri = Uri.tryParse(url);
-
-    if (uri != null) {
-      // Handle youtube.com URLs
-      if (uri.host == 'youtube.com' ||
-          uri.host.endsWith('.youtube.com') ||
-          uri.host == 'youtube-nocookie.com' ||
-          uri.host.endsWith('.youtube-nocookie.com')) {
-        // Check for 'v' parameter in query
-        String? vId = uri.queryParameters['v'];
-        if (vId != null && idRegExp.hasMatch(vId)) {
-          return vId;
-        }
-
-        List<String> pathSegments = uri.pathSegments;
-
-        // Handle '/embed/VIDEO_ID', '/v/VIDEO_ID', '/e/VIDEO_ID', '/live/VIDEO_ID'
-        if (pathSegments.isNotEmpty) {
-          int index = pathSegments.indexWhere((segment) =>
-              segment == 'embed' ||
-              segment == 'v' ||
-              segment == 'e' ||
-              segment == 'live' ||
-              segment == 'video');
-
-          if (index != -1) {
-            // For '/video/VIDEO_ID/...'
-            if (pathSegments[index] == 'video' &&
-                pathSegments.length > index + 1) {
-              String id = pathSegments[index + 1];
-              if (idRegExp.hasMatch(id)) {
-                return id;
-              }
-            }
-            // For '/live/VIDEO_ID' or other patterns
-            else if (pathSegments.length > index + 1) {
-              String id = pathSegments[index + 1];
-              if (idRegExp.hasMatch(id)) {
-                return id;
-              }
-            }
-          }
-        }
-      }
-
-      // Handle youtu.be URLs
-      if (uri.host == 'youtu.be' || uri.host == 'www.youtu.be') {
-        List<String> pathSegments = uri.pathSegments;
-        if (pathSegments.isNotEmpty) {
-          String id = pathSegments[0];
-          if (idRegExp.hasMatch(id)) {
-            return id;
-          }
-        }
-      }
-    }
-
-    return null;
+    final video = uri.queryParameters['v'];
+    if (video != null && id.hasMatch(video)) return video;
+    final prefix = parts.indexWhere(const {'embed', 'v', 'e', 'live', 'video'}.contains);
+    if (prefix < 0 || prefix + 1 >= parts.length) return null;
+    final candidate = parts[prefix + 1];
+    return id.hasMatch(candidate) ? candidate : null;
   }
 }

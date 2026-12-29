@@ -34,10 +34,7 @@ void main() {
   });
 
   Language detect(String text, [Set<Language>? allowed]) =>
-      detector.getLanguage(
-        text,
-        whitelistedLanguages: allowed ?? all,
-      );
+      detector.getLanguage(text, whitelistedLanguages: allowed ?? all);
 
   test('bundled models are usable as soon as load completes', () {
     for (final entry in {
@@ -54,8 +51,7 @@ void main() {
     }
   });
 
-  test('pads both n-gram sizes once and includes the final windows',
-      () async {
+  test('pads both n-gram sizes once and includes the final windows', () async {
     final model = await AppLanguageDetectionService.load(
       bundle: _Models({
         'en': ['__a', 'u__'],
@@ -94,8 +90,7 @@ void main() {
         'fr': ['b_c', "c'd", 'ddd'],
       }),
     );
-    expect(
-        model.getLanguage('ab🤣c’dddddd', whitelistedLanguages: {en, fr}), fr);
+    expect(model.getLanguage('ab🤣c’dddddd', whitelistedLanguages: {en, fr}), fr);
     expect(detect('@john_the_streamer apa,kabar https://example.com'), id);
   });
 

@@ -4,14 +4,15 @@ import 'dart:io' show IOException;
 
 import 'package:http/http.dart' as http;
 
+import '../models/chat_target.dart';
+import '../models/enums/message_source.dart';
 import '../models/stream_metadata.dart';
 
 /// Optional Twitch data for one chat connection. The repository owns its
 /// client so closing the connection cancels all outstanding lookups together.
 class TwitchMetadataRepository {
-  TwitchMetadataRepository(
-      {http.Client? client, this.timeout = const Duration(seconds: 8)})
-      : _client = client ?? http.Client();
+  TwitchMetadataRepository({http.Client? client, this.timeout = const Duration(seconds: 8)})
+    : _client = client ?? http.Client();
 
   final http.Client _client;
   final Duration timeout;
@@ -43,14 +44,15 @@ class TwitchMetadataRepository {
   }
 
   Future<String?> _decApi(String endpoint, String channel) async {
-    if (!RegExp(r'^[a-zA-Z0-9_]{1,25}$').hasMatch(channel)) return null;
+    if (ChatTarget.channel(MessageSource.twitch, channel) == null) return null;
     final text = await _get(Uri.https('decapi.me', '/$endpoint/$channel'));
     // DecAPI also returns plain-text errors with HTTP 200.
     if (text == null ||
         text.contains('\n') ||
-        RegExp(r'^(?:<!doctype|<html|\[error|error[: ]|unable to |failed to |could not |too many requests|rate limit)',
-                caseSensitive: false)
-            .hasMatch(text)) {
+        RegExp(
+          r'^(?:<!doctype|<html|\[error|error[: ]|unable to |failed to |could not |too many requests|rate limit)',
+          caseSensitive: false,
+        ).hasMatch(text)) {
       return null;
     }
     return text;
@@ -65,9 +67,7 @@ class TwitchMetadataRepository {
       if (_closed) return;
       // A failed title lookup should not replace a known live title.
       final missingTitle = next?.isLive == true && next?.title == null;
-      if (next != null &&
-          next != previous &&
-          (!missingTitle || previous?.isLive != true)) {
+      if (next != null && next != previous && (!missingTitle || previous?.isLive != true)) {
         previous = next;
         onChange(next);
       }
@@ -98,17 +98,14 @@ class TwitchMetadataRepository {
   }
 
   Future<List<String>> globalEmotes() async {
-    final body =
-        await _get(Uri.https('api.betterttv.net', '/3/cached/emotes/global'));
+    final body = await _get(Uri.https('api.betterttv.net', '/3/cached/emotes/global'));
     if (body == null) return const [];
     try {
       final data = jsonDecode(body);
       if (data is! List) return const [];
       return [
         for (final entry in data)
-          if (entry case {'modifier': false, 'code': String code}
-              when code.isNotEmpty)
-            code,
+          if (entry case {'modifier': false, 'code': String code} when code.isNotEmpty) code,
       ];
     } on FormatException {
       return const [];

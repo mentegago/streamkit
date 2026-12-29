@@ -3,13 +3,11 @@ import 'dart:math' as math;
 
 import 'package:collection/collection.dart';
 import 'package:flutter/services.dart';
-import 'package:streamkit_tts/models/enums/languages_enum.dart';
+
+import '../models/enums/languages_enum.dart';
 
 abstract class LanguageDetectionService {
-  Language getLanguage(
-    String text, {
-    required Set<Language> whitelistedLanguages,
-  });
+  Language getLanguage(String text, {required Set<Language> whitelistedLanguages});
 }
 
 class AppLanguageDetectionService implements LanguageDetectionService {
@@ -26,20 +24,18 @@ class AppLanguageDetectionService implements LanguageDetectionService {
   // Publish a complete, instance-local set of ranks before chat can arrive.
   static Future<AppLanguageDetectionService> load({AssetBundle? bundle}) async {
     final assets = bundle ?? rootBundle;
-    final models = await Future.wait(_assets.entries.map((asset) async {
-      final source = await assets.loadString(asset.value);
-      final model = jsonDecode(source) as Map<String, dynamic>;
-      final ranks =
-          model.map((gram, entry) => MapEntry(gram, entry['position'] as int));
-      return MapEntry(asset.key, ranks);
-    }));
+    final models = await Future.wait(
+      _assets.entries.map((asset) async {
+        final source = await assets.loadString(asset.value);
+        final model = jsonDecode(source) as Map<String, dynamic>;
+        final ranks = model.map((gram, entry) => MapEntry(gram, entry['position'] as int));
+        return MapEntry(asset.key, ranks);
+      }),
+    );
     return AppLanguageDetectionService._(Map.fromEntries(models));
   }
 
-  static final _noise = RegExp(
-    r'(?:https?://|www\.)\S+|\S+@\S+|@\w+',
-    caseSensitive: false,
-  );
+  static final _noise = RegExp(r'(?:https?://|www\.)\S+|\S+@\S+|@\w+', caseSensitive: false);
   static final _letters = RegExp(r'\p{Letter}', unicode: true);
   static final _latin = RegExp(r'\p{Script=Latin}', unicode: true);
   static final _scripts = {
@@ -54,10 +50,7 @@ class AppLanguageDetectionService implements LanguageDetectionService {
   };
 
   @override
-  Language getLanguage(
-    String text, {
-    required Set<Language> whitelistedLanguages,
-  }) {
+  Language getLanguage(String text, {required Set<Language> whitelistedLanguages}) {
     final enabled = whitelistedLanguages;
     if (enabled.isEmpty) return Language.english;
     if (enabled.length == 1) return enabled.single;
@@ -125,9 +118,7 @@ class AppLanguageDetectionService implements LanguageDetectionService {
     return distance / missing;
   }
 
-  static final _separator = RegExp(
-    r"[^a-z'àâäæáãåāèéêëęėēîïīįíìôōøõóòöœùûüūúÿçćčńñ]+",
-  );
+  static final _separator = RegExp(r"[^a-z'àâäæáãåāèéêëęėēîïīįíìôōøõóòöœùûüūúÿçćčńñ]+");
   static final _edges = RegExp(r'^_|_$');
   static final _repeated = RegExp(r'(.)\1{3,}');
 

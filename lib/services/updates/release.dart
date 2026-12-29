@@ -9,10 +9,7 @@ const updateKey = String.fromEnvironment('STREAMKIT_UPDATE_KEY');
 Uri? _https(Object? value) {
   if (value is! String) return null;
   final uri = Uri.tryParse(value);
-  return uri != null &&
-          uri.isScheme('https') &&
-          uri.host.isNotEmpty &&
-          uri.userInfo.isEmpty
+  return uri != null && uri.isScheme('https') && uri.host.isNotEmpty && uri.userInfo.isEmpty
       ? uri
       : null;
 }
@@ -27,14 +24,19 @@ class Release {
   final Uri? notes;
   final Installer installer;
 
-  const Release._(this.build, this.version, this.announcement, this.details,
-      this.notes, this.installer);
+  const Release._(
+    this.build,
+    this.version,
+    this.announcement,
+    this.details,
+    this.notes,
+    this.installer,
+  );
 
   bool get beta => build < appBuildNumber;
   bool get current => build == appBuildNumber;
 
-  static Future<Release?> parse(Map<String, dynamic> windows,
-      {String key = updateKey}) async {
+  static Future<Release?> parse(Map<String, dynamic> windows, {String key = updateKey}) async {
     if (!windows.containsKey('release')) {
       throw const FormatException('Missing release field');
     }
@@ -48,8 +50,8 @@ class Release {
     final prefix = build == appBuildNumber
         ? 'upToDate'
         : build > appBuildNumber
-            ? 'outOfDate'
-            : 'beta';
+        ? 'outOfDate'
+        : 'beta';
     final url = data['downloadUrl'];
     final download = _https(url);
     final digest = data['sha256'];
@@ -65,21 +67,24 @@ class Release {
         signature is! String) {
       throw const FormatException('Invalid installer metadata');
     }
-    final message = utf8.encode(jsonEncode(
-        ['streamkit-windows-v1', build, version, url, size, digest]));
-    final publicKey =
-        SimplePublicKey(base64Decode(key), type: KeyPairType.ed25519);
-    if (!await Ed25519().verify(message,
-        signature: Signature(base64Decode(signature), publicKey: publicKey))) {
+    final message = utf8.encode(
+      jsonEncode(['streamkit-windows-v1', build, version, url, size, digest]),
+    );
+    final publicKey = SimplePublicKey(base64Decode(key), type: KeyPairType.ed25519);
+    if (!await Ed25519().verify(
+      message,
+      signature: Signature(base64Decode(signature), publicKey: publicKey),
+    )) {
       throw const FormatException('Invalid release signature');
     }
     return Release._(
-        build,
-        version,
-        windows['${prefix}Announcement'] as String?,
-        _https(windows['${prefix}AnnouncementUrl']),
-        _https(data['releaseNotesUrl']),
-        Installer._(download, size, digest));
+      build,
+      version,
+      windows['${prefix}Announcement'] as String?,
+      _https(windows['${prefix}AnnouncementUrl']),
+      _https(data['releaseNotesUrl']),
+      Installer._(download, size, digest),
+    );
   }
 }
 

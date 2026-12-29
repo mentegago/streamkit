@@ -1,107 +1,148 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:just_audio/just_audio.dart';
-import 'package:rxdart/rxdart.dart';
+import 'package:streamkit_tts/models/enums/languages_enum.dart';
 import 'package:streamkit_tts/services/outputs/google_tts_output.dart';
+import 'package:streamkit_tts/services/outputs/mp3_player.dart';
 
-class _Player implements AudioPlayer {
-  final states = BehaviorSubject.seeded(ProcessingState.idle);
-  final calls = <String>[];
+class _Player extends Fake implements AudioPlayer {
+  final volumes = <double>[];
+  final events = <String>[];
+  late File audio;
+  bool fail = false;
+  final started = Completer<void>();
+  final finished = Completer<ProcessingState>();
+  bool autoComplete = true;
+  List<int>? playedBytes;
 
   @override
-  Stream<ProcessingState> get processingStateStream => states;
+  Future<void> setVolume(double volume) async => volumes.add(volume);
 
   @override
-  Future<Duration?> setFilePath(String path,
-      {Duration? initialPosition, bool preload = true, dynamic tag}) async {
-    calls.add(path);
+  Future<Duration?> setFilePath(
+    String filePath, {
+    Duration? initialPosition,
+    bool preload = true,
+    dynamic tag,
+  }) async {
+    audio = File(filePath);
+    events.add('load');
     return null;
   }
 
   @override
-  Future<Duration?> setAsset(String assetPath,
-          {String? package,
-          bool preload = true,
-          Duration? initialPosition,
-          dynamic tag}) =>
-      setFilePath(assetPath);
+  Future<void> play() async {
+    events.add('play');
+    playedBytes = await audio.readAsBytes();
+    started.complete();
+    if (autoComplete) finished.complete(ProcessingState.completed);
+    if (fail) throw StateError('No playback device');
+  }
 
   @override
-  Future<void> pause() async => calls.add('pause');
+  Stream<ProcessingState> get processingStateStream async* {
+    yield ProcessingState.ready;
+    yield await finished.future;
+  }
 
   @override
-  Future<void> play() async => calls.add('play');
+  Future<void> stop() async {
+    events.add('stop');
+    if (!finished.isCompleted) finished.complete(ProcessingState.idle);
+  }
 
   @override
-  Future<void> stop() async => calls.add('stop');
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+  Future<void> dispose() async => events.add('dispose');
 }
 
 void main() {
-  testWidgets('silent warm-up retains the native player', (tester) async {
-    final player = _Player();
-    addTearDown(player.states.close);
-    final warmUp = warmUpAudio(player);
-    player.states.add(ProcessingState.ready);
-    await tester.pump();
-    player.states.add(ProcessingState.completed);
-    await tester.pump();
-    await warmUp;
-    expect(player.calls, ['assets/silence.mp3', 'play', 'pause']);
+  late Directory temp;
+  late StreamController<double> volume;
+  late _Player player;
+  late GoogleTtsOutput output;
+  late http.Request request;
+  late http.Response response;
+
+  setUp(() async {
+    temp = await Directory.systemTemp.createTemp('streamkit-speech-');
+    volume = StreamController(sync: true);
+    player = _Player();
+    response = http.Response.bytes([1, 2, 3], 200);
+    output = GoogleTtsOutput(
+      Mp3Player(
+        volume.stream,
+        player: player,
+        warmUp: false,
+        temporaryDirectory: () async => temp,
+      ),
+      client: MockClient((received) async {
+        request = received;
+        return response;
+      }),
+    );
   });
 
-  testWidgets('warm-up failure allows the first message to play',
-      (tester) async {
-    final player = _Player();
-    addTearDown(player.states.close);
-    final warmUp = warmUpAudio(player);
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 6));
-    await warmUp;
-    final speech = playAudioFile(player, 'first.mp3');
-    player.states.add(ProcessingState.ready);
-    await tester.pump();
-    player.states.add(ProcessingState.completed);
-    await tester.pump();
-    await speech;
-    expect(player.calls,
-        ['assets/silence.mp3', 'stop', 'first.mp3', 'play', 'stop']);
+  tearDown(() async {
+    await output.close();
+    expect(volume.hasListener, isFalse);
+    expect(player.events.last, 'dispose');
+    await volume.close();
+    await temp.delete(recursive: true);
   });
 
-  testWidgets('startup idle and zero-duration completion do not skip speech',
-      (tester) async {
-    final player = _Player();
-    addTearDown(player.states.close);
-    final playback = playAudioFile(player, 'first.mp3');
-    await tester.pump();
-    player.states.add(ProcessingState.loading);
-    player.states.add(ProcessingState.completed);
-    await tester.pump();
-    expect(player.calls, ['first.mp3']);
-
-    player.states.add(ProcessingState.ready);
-    await tester.pump();
-    player.states.add(ProcessingState.idle);
-    await tester.pump();
-    expect(player.calls, ['first.mp3', 'play']);
-
-    player.states.add(ProcessingState.completed);
-    await tester.pump();
-    await playback;
-    expect(player.calls, ['first.mp3', 'play', 'stop']);
+  test('encodes speech, keeps Unicode intact and releases the file after playback', () async {
+    volume
+      ..add(72)
+      ..add(0);
+    expect(player.volumes, [0.72, 0]);
+    final prefix = 'あ&? ${'x' * 115}';
+    final audio = await output.prepare((text: '$prefix🎤end', language: Language.japanese));
+    expect(request.url.scheme, 'https');
+    expect(request.url.host, 'translate.google.com');
+    expect(request.url.queryParameters['tl'], 'ja');
+    expect(request.url.queryParameters['q'], '$prefix🎤');
+    expect(await temp.list().toList(), isEmpty);
+    await audio();
+    expect(player.events, ['load', 'play', 'stop']);
+    expect(player.playedBytes, [1, 2, 3]);
+    expect(await player.audio.exists(), isFalse);
   });
 
-  testWidgets('a stalled load releases the player', (tester) async {
-    final player = _Player();
-    addTearDown(player.states.close);
-    final result = expectLater(
-        playAudioFile(player, 'stalled.mp3'), throwsA(isA<TimeoutException>()));
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 31));
-    await result;
-    expect(player.calls, ['stalled.mp3', 'stop']);
+  test('an unavailable provider never leaves a file on disk', () async {
+    for (final bad in [http.Response('unavailable', 503), http.Response('', 200)]) {
+      response = bad;
+      await expectLater(
+        output.prepare((text: 'hello', language: Language.english)),
+        throwsA(isA<HttpException>()),
+      );
+    }
+    expect(await temp.list().toList(), isEmpty);
+    expect(player.events, isEmpty);
+  });
+
+  test('failed playback stops the player and allows cleanup', () async {
+    player.fail = true;
+    final prepared = await output.prepare((text: 'hello', language: Language.english));
+    await expectLater(prepared(), throwsStateError);
+    expect(player.events.last, 'stop');
+    expect(await player.audio.exists(), isFalse);
+  });
+
+  test('closing while speech is active stops the device before deleting its file', () async {
+    player.autoComplete = false;
+    final play = await output.prepare((text: 'hello', language: Language.english));
+    final done = play();
+    await player.started.future;
+    expect(await player.audio.exists(), isTrue);
+    await output.close();
+    await done;
+    expect(player.events, ['load', 'play', 'stop', 'dispose']);
+    expect(await player.audio.exists(), isFalse);
+    await play();
+    expect(player.events, ['load', 'play', 'stop', 'dispose']);
   });
 }

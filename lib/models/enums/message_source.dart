@@ -1,1 +1,7 @@
-enum MessageSource { twitch, youtube, trakteer }
+enum MessageSource {
+  twitch('Twitch'),
+  youtube('YouTube');
+
+  const MessageSource(this.label);
+  final String label;
+}

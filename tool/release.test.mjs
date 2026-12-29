@@ -37,6 +37,9 @@ test('published installer must match the signed build; preserve config', t => {
     'downloadUrl','fileSize','latestBuildNumber','latestVersion','releaseNotesUrl','sha256','signature',
   ]);
   assert.equal(release.latestVersion,version);
+  const packageBuild = readFileSync('pubspec.yaml', 'utf8').match(/^version:\s*[\d.]+\+(\d+)$/m);
+  assert.ok(packageBuild, 'Specify a numeric build in pubspec.yaml');
+  assert.equal(release.latestBuildNumber, Number(packageBuild[1]), 'Flutter and updater builds must match');
   assert.equal(release.downloadUrl,'https://downloads.example.org/app.exe?platform=windows');
   assert(release.releaseNotesUrl.endsWith('/tag/' + version));
   assert.equal(release.sha256.length,64);
