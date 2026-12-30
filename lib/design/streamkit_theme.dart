@@ -129,8 +129,7 @@ abstract final class StreamKitTheme {
 
   // Balance the title and output bars so the reader stays centered.
   static const windowInset = 24.0;
-  static const brandHeight = 24.0;
-  static const windowBarHeight = windowInset * 2 + brandHeight;
+  static const windowBarHeight = 72.0;
   static const controlRadius = BorderRadius.all(Radius.circular(10));
   static const panelRadius = BorderRadius.all(Radius.circular(14));
   static const _control = RoundedRectangleBorder(borderRadius: controlRadius);

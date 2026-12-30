@@ -142,10 +142,21 @@ void main() {
     ));
     Settings.volume.set(reader.config, 72);
     await capture('twitch-and-youtube');
+
+    // Don't leave a mouse hovering over the reader in later screenshots.
+    Future<void> click(Finder control) async {
+      final mouse = await tester.startGesture(
+        tester.getCenter(control),
+        kind: ui.PointerDeviceKind.mouse,
+      );
+      await mouse.up();
+      await mouse.removePointer();
+    }
+
     // Sample the real controls at 60 fps, including Flutter's first layout pass.
     Future<void> record(String name, Finder control) async {
       await capture('$name-000', ratio: 1);
-      await tester.tap(control, kind: ui.PointerDeviceKind.mouse);
+      await click(control);
       await tester.pump();
       for (var frame = 1; frame <= 120; frame++) {
         final number = frame.toString().padLeft(3, '0');
@@ -187,7 +198,7 @@ void main() {
       await record('volume-open', speaker);
       await record('volume-close', speaker);
     }
-    await tester.tap(speaker, kind: ui.PointerDeviceKind.mouse);
+    await click(speaker);
     await capture('volume');
     Settings.themeMode.set(reader.config, AppThemeMode.light);
     await capture('volume-light', ratio: 1);
