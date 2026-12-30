@@ -18,12 +18,14 @@ Use Flutter 3.41.7 to match [the Windows build](../.github/workflows/build-relea
 | Render the dashboard, editors, dialogs and update states | `flutter test tool/preview.dart` |
 | Also render the Settings transition frame by frame at 60 fps | `flutter test --dart-define=SETTINGS_MOTION=true tool/preview.dart` |
 | Render the speaker expanding and collapsing at 60 fps | `flutter test --dart-define=VOLUME_MOTION=true tool/preview.dart` |
-| Render the Windows icon from the title bar mark | `flutter test tool/export_icon.dart` |
+| Export the Chat Reader mascot for Windows | `flutter test tool/export_icon.dart` |
 | Start the production entry point | `flutter run -d windows` |
 
 The demo seeds a profile in `build/demo-profile` the first time it runs. Both sources connect after a short delay, submit sample messages every seven seconds and simulate two seconds of playback per message. Try muting, clearing the queue, blocking the Twitch username `listener`, changing a channel or turning on the light theme. Settings persist across demo launches. The demo honors explicit file imports and exports. The production entry point uses the Windows application support directory and can resume real chats.
 
-The preview command renders the actual Flutter widgets with local fonts at 960 × 592 logical pixels. It opens Settings from the reader and returns using the back arrow. It also checks the minimum window, a wide window and double text size. It writes PNGs to `build/previews`. Review the frames before copying the relevant files into [screenshots](../screenshots). The eight update images go under [screenshots/updates](../screenshots/updates). The icon command writes `build/previews/mark.png` and a multi-resolution `app_icon.ico`. After review, copy the ICO to [the Windows runner](../windows/runner/resources/app_icon.ico). All these tools work with local fixtures.
+The preview command renders the actual Flutter widgets with local fonts at 960 × 592 logical pixels. It opens Settings from the reader and returns using the back arrow. It also checks the minimum window, a wide window and double text size. It writes PNGs to `build/previews`. Review the frames before copying the relevant files into [screenshots](../screenshots). The eight update images go under [screenshots/updates](../screenshots/updates). All these tools work with local fixtures.
+
+The title bar uses [the mascot SVG](../assets/images/chat_reader.svg) directly. The [icon exporter](../tool/export_icon.dart) adds the rounded background for Windows and gives the face more room at 16–24 px. It writes `app_icon.png` (1024 px) and `app_icon.ico` (nine sizes from 16 to 256 px) to `build/previews`, alongside the unframed `mark.png` (256 px) and `chat-reader.png` (1024 px). Review the small sizes before copying the ICO to [the Windows runner](../windows/runner/resources/app_icon.ico). The installer uses the same ICO.
 
 ## What changed and why
 
